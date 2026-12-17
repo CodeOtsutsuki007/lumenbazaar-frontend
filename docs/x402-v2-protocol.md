@@ -480,6 +480,18 @@ the browser account changes, but it is read-only:
   - `expectedTermsForResource()`: Derive expected terms from resource
   - `assertChallengeFresh()`: Verify challenge is not expired
   - `challengeFingerprint()`: Compute challenge fingerprint
+  - `challengeDetailFields()`: Allow-listed fields for display and support
+  - `challengeSupportSummary()`: Support-ticket text from the same allow-list
+  - `assertNoSecretMaterial()` / `redactSecretMaterial()`: Fail-closed guards
+    that keep signatures, tokens, and internal headers out of the DOM and
+    clipboard
+
+- **Challenge detail UI**: `src/components/resources/payment-challenge-panel.tsx`,
+  `src/components/resources/payment-requirement-viewer.tsx`,
+  `src/components/resources/detail-field.tsx`
+  - Reviewed fields render with confirmation-gated per-field copy actions
+  - Raw requirement JSON and extension dumps are never rendered or copied
+  - See `docs/challenge-details-exposure.md`
 
 - **Test fixtures**: `src/services/x402/x402-v2-fixtures.ts`
   - 39 fixtures covering valid, invalid, and edge cases

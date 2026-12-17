@@ -1,6 +1,6 @@
 "use client";
 
-import { Clipboard, ReceiptText, TriangleAlert, AlertTriangle } from "lucide-react";
+import { TriangleAlert, AlertTriangle } from "lucide-react";
 import { useMemo, useState, useRef, useEffect } from "react";
 
 import { tryFormatAmount } from "@/lib/amount-formatter";
@@ -8,13 +8,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { FormattedAmountDisplay } from "@/components/ui/formatted-amount";
-import { getNetworkConfig } from "@/config/networks";
 import { classifyAssetTrust, assetTrustLabel } from "@/services/api/asset-trust";
 import { ContractAddressComparison } from "./contract-address-comparison";
+import { DetailField, type DetailFieldDef } from "./detail-field";
 import type { ErrorCode, ResourcePaymentSummary } from "@/services/api/schemas";
 import type { AssetTrustStatus } from "@/services/api/asset-trust";
-
-import { prettyJson } from "./schema-utils";
 
 type PaymentRequirementViewerProps = {
   failureReasons?: Array<{
@@ -31,7 +29,6 @@ export function PaymentRequirementViewer({
   requirement,
   onConfirmUnknownAsset
 }: PaymentRequirementViewerProps) {
-  const [copied, setCopied] = useState(false);
   const [confirmUnknownAsset, setConfirmUnknownAsset] = useState(false);
   const warningHeadingRef = useRef<HTMLHeadingElement>(null);
 
@@ -52,18 +49,25 @@ export function PaymentRequirementViewer({
   }, [isUnknownAsset]);
 
   // Format the amount using network-specific asset metadata
-  const networkConfig = getNetworkConfig(requirement.network);
   const formattedAmount = useMemo(
     () =>
       tryFormatAmount(requirement.amount, requirement.assetCode, requirement.network),
     [requirement.amount, requirement.assetCode, requirement.network]
   );
 
-  async function copyPayload() {
-    await navigator.clipboard.writeText(prettyJson(requirement));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
+  // Reviewed discovery terms only. Opaque extension keys, raw requirement JSON,
+  // and anything resembling signed or secret material are never listed here, so
+  // they cannot reach the DOM or the clipboard through this component.
+  const detailFields: DetailFieldDef[] = [
+    { id: "network", label: "Network", value: requirement.network },
+    { id: "amount", label: "Amount", value: requirement.amount },
+    { id: "assetIssuer", label: "Asset issuer", value: requirement.assetIssuer },
+    ...(assetContractId === undefined
+      ? []
+      : [{ id: "assetContract", label: "Asset contract", value: assetContractId }]),
+    { id: "payTo", label: "Pay-to address", value: requirement.payTo },
+    { id: "resourceId", label: "Resource", value: requirement.resourceId }
+  ];
 
   const handleProceedWithUnknownAsset = () => {
     if (confirmUnknownAsset) {
@@ -128,7 +132,10 @@ export function PaymentRequirementViewer({
                   <span className="font-medium">
                     I understand this asset is not in the trusted registry
                   </span>
-                  <span id="confirm-unknown-asset-description" className="block text-xs text-amber-700 mt-1">
+                  <span
+                    id="confirm-unknown-asset-description"
+                    className="block text-xs text-amber-700 mt-1"
+                  >
                     I have verified the contract address and proceed at my own risk.
                   </span>
                 </span>
@@ -166,10 +173,6 @@ export function PaymentRequirementViewer({
             Discovery metadata only. The paid endpoint challenge is authoritative.
           </p>
         </div>
-        <Button type="button" variant="secondary" onClick={copyPayload}>
-          <Clipboard aria-hidden="true" className="h-4 w-4" />
-          {copied ? "Copied" : "Copy JSON"}
-        </Button>
       </CardHeader>
       <CardBody className="space-y-5">
         {/* Trust Status Badge (if trusted) */}
@@ -180,20 +183,19 @@ export function PaymentRequirementViewer({
           </div>
         )}
         <dl className="grid gap-4 text-sm md:grid-cols-2 xl:grid-cols-4">
-          <Field label="Network" value={requirement.network} />
-          <div className="min-w-0">
-            <dt className="text-slate-500">Amount</dt>
-            <dd className="mt-1">
-              <FormattedAmountDisplay
-                fallbackContractId={requirement.assetCode}
-                formattedAmount={formattedAmount}
-                showAtomic={true}
-              />
-            </dd>
-          </div>
-          <Field label="Asset issuer" value={requirement.assetIssuer} wrap />
-          <Field label="Recipient" value={requirement.payTo} wrap />
-          <Field label="Resource" value={requirement.resourceId} wrap />
+          {detailFields.map((field) =>
+            field.id === "amount" ? (
+              <DetailField field={field} key={field.id}>
+                <FormattedAmountDisplay
+                  fallbackContractId={requirement.assetCode}
+                  formattedAmount={formattedAmount}
+                  showAtomic={true}
+                />
+              </DetailField>
+            ) : (
+              <DetailField field={field} key={field.id} />
+            )
+          )}
         </dl>
 
         {/* Contract Address Comparison Section */}
@@ -205,17 +207,7 @@ export function PaymentRequirementViewer({
           />
         )}
 
-        <section className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
-          <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-            <div className="flex items-center gap-2">
-              <ReceiptText aria-hidden="true" className="h-4 w-4 text-teal-700" />
-              <h3 className="text-sm font-semibold text-slate-950">Extensions</h3>
-            </div>
-            <pre className="mt-3 max-h-72 overflow-auto text-xs leading-5 text-slate-700">
-              {prettyJson(requirement.extensions)}
-            </pre>
-          </div>
-
+        <section className="space-y-3">
           <div className="rounded-md border border-slate-200 bg-white p-4">
             <div className="flex items-center gap-2">
               <TriangleAlert aria-hidden="true" className="h-4 w-4 text-amber-700" />
@@ -235,28 +227,14 @@ export function PaymentRequirementViewer({
               </div>
             )}
           </div>
-        </section>
 
-        <pre className="max-h-96 overflow-auto rounded-md bg-slate-950 p-4 text-xs leading-5 text-white">
-          {prettyJson(requirement)}
-        </pre>
+          <p className="text-xs leading-5 text-slate-500">
+            Only the reviewed fields above are shown or copied. Opaque discovery extensions,
+            raw requirement payloads, signatures, tokens, and internal headers are redacted from
+            this panel and never placed on the clipboard.
+          </p>
+        </section>
       </CardBody>
     </Card>
   );
 }
-
-function Field({ label, value, wrap = false }: { label: string; value: string; wrap?: boolean }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-slate-500">{label}</dt>
-      <dd
-        className={
-          wrap ? "mt-1 break-all font-medium text-slate-900" : "mt-1 font-medium text-slate-900"
-        }
-      >
-        {value}
-      </dd>
-    </div>
-  );
-}
-
