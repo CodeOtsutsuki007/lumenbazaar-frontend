@@ -34,7 +34,7 @@ import {
   type PaidFlowOutcome,
   type PaidFlowState
 } from "@/services/x402/paid-flow";
-import { explorerTransactionUrl } from "@/services/payments";
+import { explorerTransactionUrl, paymentAnnouncementManager } from "@/services/payments";
 
 import { DetailField } from "./detail-field";
 
@@ -54,6 +54,8 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
   const [isPaying, setIsPaying] = useState(false);
   const [flowState, setFlowState] = useState<PaidFlowState>();
   const [outcome, setOutcome] = useState<PaidFlowOutcome>();
+  const [politeAnnouncement, setPoliteAnnouncement] = useState<string>("");
+  const [assertiveAnnouncement, setAssertiveAnnouncement] = useState<string>("");
   const [clock, setClock] = useState(() => Date.now());
   const [summaryArmed, setSummaryArmed] = useState(false);
   const [summaryCopied, setSummaryCopied] = useState(false);
@@ -106,6 +108,8 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
     // be accidentally reused after a refresh.
     fingerprint.current = undefined;
     setIsLoading(true);
+    const msg = paymentAnnouncementManager.announce("Requesting payment terms...");
+    if (msg) setPoliteAnnouncement(msg);
     try {
       const supported = await apiClient.getSupported();
       const expected = expectedTermsForResource(
@@ -125,13 +129,16 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
       fingerprint.current = next.fingerprint;
       setChallenge(next);
       setClock(Date.now());
+      const msg = paymentAnnouncementManager.announce("Payment challenge terms loaded successfully.");
+      if (msg) setPoliteAnnouncement(msg);
     } catch (caught) {
       setChallenge(undefined);
-      setError(
-        caught instanceof ChallengeError
+      const errMessage = caught instanceof ChallengeError
           ? `${caught.code}: ${caught.message}`
-          : "CHALLENGE_REQUEST_FAILED: The payment terms could not be verified."
-      );
+        : "CHALLENGE_REQUEST_FAILED: The payment terms could not be verified.";
+      setError(errMessage);
+      const alertMsg = paymentAnnouncementManager.announce(errMessage, "assertive");
+      if (alertMsg) setAssertiveAnnouncement(alertMsg);
     } finally {
       setIsLoading(false);
     }
@@ -174,11 +181,12 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
       setPreflightError(undefined);
       setAuthorization(await authorizePaymentChallenge(challenge));
     } catch (caught) {
-      setError(
-        caught instanceof AuthorizationError
+      const errMessage = caught instanceof AuthorizationError
           ? `${caught.code}: ${caught.message}`
-          : "AUTHORIZATION_FAILED: The wallet authorization could not be created."
-      );
+        : "AUTHORIZATION_FAILED: The wallet authorization could not be created.";
+      setError(errMessage);
+      const alertMsg = paymentAnnouncementManager.announce(errMessage, "assertive");
+      if (alertMsg) setAssertiveAnnouncement(alertMsg);
     } finally {
       setIsSigning(false);
     }
@@ -200,12 +208,17 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
       });
       setOutcome(result);
       setFlowState(result.state);
+      const stateMsg = paymentAnnouncementManager.announce(`Payment state updated: ${paidFlowStateLabels[result.state]}`);
+      if (stateMsg) setPoliteAnnouncement(stateMsg);
     } catch {
+      const failMsg = "The paid request ended without a definitive outcome.";
       setOutcome({
-        message: "The paid request ended without a definitive outcome.",
+        message: failMsg,
         state: "indeterminate"
       });
       setFlowState("indeterminate");
+      const alertMsg = paymentAnnouncementManager.announce(failMsg, "assertive");
+      if (alertMsg) setAssertiveAnnouncement(alertMsg);
     } finally {
       setIsPaying(false);
     }
@@ -255,8 +268,21 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
     window.setTimeout(() => setSummaryCopied(false), 2_000);
   }
 
+  useEffect(() => {
+    if (flowState) {
+      const text = paymentAnnouncementManager.announce(`Payment lifecycle state: ${paidFlowStateLabels[flowState]}`);
+      if (text) setPoliteAnnouncement(text);
+    }
+  }, [flowState]);
+
   return (
     <Card>
+      <div aria-live="polite" aria-atomic="true" className="sr-only" role="status">
+        {politeAnnouncement}
+      </div>
+      <div aria-live="assertive" aria-atomic="true" className="sr-only" role="alert">
+        {assertiveAnnouncement}
+      </div>
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold text-slate-950">Endpoint payment challenge</h2>

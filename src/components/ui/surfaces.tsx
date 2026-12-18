@@ -1,4 +1,5 @@
-import { AlertCircle, Inbox, LoaderCircle } from "lucide-react";
+import { AlertCircle, Copy, Check, Inbox, LoaderCircle } from "lucide-react";
+import { useState } from "react";
 
 import { useMotion } from "@/hooks/motion-context";
 import { Button } from "./button";
@@ -52,6 +53,19 @@ export function ErrorState({
   onRetry?: () => void;
   requestId?: string;
 }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyRequestId = async () => {
+    if (!requestId) return;
+    try {
+      await navigator.clipboard.writeText(requestId);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback or ignore clipboard errors securely
+    }
+  };
+
   return (
     <div role="alert">
       <Card>
@@ -62,16 +76,29 @@ export function ErrorState({
               <h2 className="text-base font-semibold text-slate-950">{title}</h2>
               <p className="mt-1 text-sm leading-6 text-slate-600">{description}</p>
               {code || requestId ? (
-                <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                   {code ? (
                     <span className="rounded border border-red-200 bg-red-50 px-2 py-1 font-medium text-red-700">
                       {code}
                     </span>
                   ) : null}
                   {requestId ? (
-                    <span className="break-all rounded border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-600">
-                      {requestId}
-                    </span>
+                    <div className="inline-flex items-center gap-1.5 rounded border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-600">
+                      <span className="break-all">{requestId}</span>
+                      <button
+                        type="button"
+                        onClick={handleCopyRequestId}
+                        className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        title="Copy correlation ID"
+                        aria-label="Copy correlation ID"
+                      >
+                        {copied ? (
+                          <Check aria-hidden="true" className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy aria-hidden="true" className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
                   ) : null}
                 </div>
               ) : null}

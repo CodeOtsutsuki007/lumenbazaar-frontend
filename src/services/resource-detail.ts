@@ -4,6 +4,8 @@ import { isDemoMode, type RuntimeEnvironment } from "@/config/runtime";
 
 import { demoReceipts, findDemoResource, findDemoSeller } from "@/fixtures/lumenbazaar";
 import { currentRuntimeMode } from "@/services/runtime-mode";
+import { loadSavedResourceSnapshot, saveSavedResourceSnapshot, type SavedResourceSnapshot } from "./bookmarks";
+import { resourceHealth } from "./resource-health";
 
 export type ResourceDetailSnapshot = {
   receipts: Receipt[];
@@ -11,6 +13,15 @@ export type ResourceDetailSnapshot = {
   resource: Resource;
   seller?: Seller;
   source: "api" | "demo";
+  changeSummary?: {
+    priceChanged: boolean;
+    assetChanged: boolean;
+    endpointChanged: boolean;
+    schemaChanged: boolean;
+    availabilityChanged: boolean;
+    hasChanges: boolean;
+    baseline: SavedResourceSnapshot;
+};
 };
 
 export type ResourceDetailError =
@@ -51,23 +62,87 @@ export async function loadResourceDetail(
       );
     }
 
+    const currentSnap: SavedResourceSnapshot = {
+      price: resource.amount,
+      asset: `${resource.assetCode}:${resource.assetIssuer}`,
+      endpoint: resource.url,
+      schema: JSON.stringify({ inputSchema: resource.inputSchema, outputSchema: resource.outputSchema }),
+      availability: resourceHealth(resource).availability.label,
+      capturedAt: Date.now()
+    };
+
+    const existingBaseline = loadSavedResourceSnapshot(resourceId);
+    let changeSummary;
+    if (existingBaseline) {
+      const priceChanged = existingBaseline.price !== currentSnap.price;
+      const assetChanged = existingBaseline.asset !== currentSnap.asset;
+      const endpointChanged = existingBaseline.endpoint !== currentSnap.endpoint;
+      const schemaChanged = existingBaseline.schema !== currentSnap.schema;
+      const availabilityChanged = existingBaseline.availability !== currentSnap.availability;
+      const hasChanges = priceChanged || assetChanged || endpointChanged || schemaChanged || availabilityChanged;
+      changeSummary = {
+        priceChanged,
+        assetChanged,
+        endpointChanged,
+        schemaChanged,
+        availabilityChanged,
+        hasChanges,
+        baseline: existingBaseline
+      };
+    } else {
+      saveSavedResourceSnapshot(resourceId, currentSnap);
+    }
+
     return {
       receipts: demoReceipts.filter((receipt) => receipt.resourceId === resourceId),
       requirement: buildPaymentRequirement(resource),
       resource,
       seller: findDemoSeller(resource.sellerId),
-      source: "demo"
+      source: "demo",
+      changeSummary
     };
   }
 
   try {
     const resource = await client.getResource(resourceId);
 
+    const currentSnap: SavedResourceSnapshot = {
+      price: resource.amount,
+      asset: `${resource.assetCode}:${resource.assetIssuer}`,
+      endpoint: resource.url,
+      schema: JSON.stringify({ inputSchema: resource.inputSchema, outputSchema: resource.outputSchema }),
+      availability: resourceHealth(resource).availability.label,
+      capturedAt: Date.now()
+    };
+
+    const existingBaseline = loadSavedResourceSnapshot(resourceId);
+    let changeSummary;
+    if (existingBaseline) {
+      const priceChanged = existingBaseline.price !== currentSnap.price;
+      const assetChanged = existingBaseline.asset !== currentSnap.asset;
+      const endpointChanged = existingBaseline.endpoint !== currentSnap.endpoint;
+      const schemaChanged = existingBaseline.schema !== currentSnap.schema;
+      const availabilityChanged = existingBaseline.availability !== currentSnap.availability;
+      const hasChanges = priceChanged || assetChanged || endpointChanged || schemaChanged || availabilityChanged;
+      changeSummary = {
+        priceChanged,
+        assetChanged,
+        endpointChanged,
+        schemaChanged,
+        availabilityChanged,
+        hasChanges,
+        baseline: existingBaseline
+      };
+    } else {
+      saveSavedResourceSnapshot(resourceId, currentSnap);
+    }
+
     return {
       receipts: [],
       requirement: buildPaymentRequirement(resource),
       resource,
-      source: "api"
+      source: "api",
+      changeSummary
     };
   } catch (error) {
     throw normalizeResourceDetailError(error, isApiClientError(error) ? error.requestId : undefined);

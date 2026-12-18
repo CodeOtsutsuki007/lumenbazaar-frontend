@@ -3,6 +3,9 @@ import { ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import type { Receipt, Resource, Seller } from "@/services/api/schemas";
+import { useState } from "react";
+import { saveSavedResourceSnapshot, type SavedResourceSnapshot } from "@/services/bookmarks";
+import { resourceHealth } from "@/services/resource-health";
 
 import { ResourceHealthPanel } from "./resource-health";
 
@@ -11,16 +14,79 @@ type ResourceDetailSummaryProps = {
   resource: Resource;
   seller?: Seller;
   source: "api" | "demo";
+  changeSummary?: {
+    priceChanged: boolean;
+    assetChanged: boolean;
+    endpointChanged: boolean;
+    schemaChanged: boolean;
+    availabilityChanged: boolean;
+    hasChanges: boolean;
+    baseline: SavedResourceSnapshot;
+};
 };
 
 export function ResourceDetailSummary({
   receipts,
   resource,
   seller,
-  source
+  source,
+  changeSummary: initialChangeSummary
 }: ResourceDetailSummaryProps) {
+  const [changeSummary, setChangeSummary] = useState(initialChangeSummary);
+
+  const handleDismissChanges = () => {
+    const currentSnap: SavedResourceSnapshot = {
+      price: resource.amount,
+      asset: `${resource.assetCode}:${resource.assetIssuer}`,
+      endpoint: resource.url,
+      schema: JSON.stringify({ inputSchema: resource.inputSchema, outputSchema: resource.outputSchema }),
+      availability: resourceHealth(resource).availability.label,
+      capturedAt: Date.now()
+    };
+    saveSavedResourceSnapshot(resource.id, currentSnap);
+    setChangeSummary(undefined);
+  };
+
   return (
     <div className="space-y-5">
+      {changeSummary?.hasChanges && (
+        <Card className="border-amber-300 bg-amber-50">
+          <CardHeader>
+            <h2 className="text-lg font-semibold text-amber-900">Changes since your last visit</h2>
+            <p className="mt-1 text-sm text-amber-800">
+              This saved resource has been updated by the seller since you last viewed it.
+            </p>
+          </CardHeader>
+          <CardBody className="space-y-3">
+            <ul className="list-disc pl-5 text-sm text-amber-900 space-y-1">
+              {changeSummary.priceChanged && (
+                <li>Price changed: {changeSummary.baseline.price} → {resource.amount}</li>
+              )}
+              {changeSummary.assetChanged && (
+                <li>Asset changed: {changeSummary.baseline.asset} → {resource.assetCode}:{resource.assetIssuer}</li>
+              )}
+              {changeSummary.endpointChanged && (
+                <li>Endpoint URL changed: {changeSummary.baseline.endpoint} → {resource.url}</li>
+              )}
+              {changeSummary.schemaChanged && (
+                <li>Schema updated</li>
+              )}
+              {changeSummary.availabilityChanged && (
+                <li>Availability changed: {changeSummary.baseline.availability} → {resourceHealth(resource).availability.label}</li>
+              )}
+            </ul>
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={handleDismissChanges}
+                className="rounded bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:bg-amber-700"
+              >
+                Dismiss or Replace Baseline
+              </button>
+            </div>
+          </CardBody>
+        </Card>
+      )}
       <div className="flex flex-wrap gap-2">
         <Badge tone={source === "api" ? "success" : "warning"}>
           {source === "api" ? "API data" : "Demo data"}

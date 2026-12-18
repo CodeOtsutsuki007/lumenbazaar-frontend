@@ -31,6 +31,50 @@ const entriesSchema = z.array(entrySchema);
 
 export type SavedResourceEntry = z.infer<typeof entrySchema>;
 
+export const savedResourceSnapshotSchema = z.object({
+  price: z.string(),
+  asset: z.string(),
+  endpoint: z.string(),
+  schema: z.string(),
+  availability: z.string(),
+  capturedAt: z.number()
+});
+
+export type SavedResourceSnapshot = z.infer<typeof savedResourceSnapshotSchema>;
+
+const snapshotStorageKey = (id: string) => `lumenbazaar:saved-snapshot:${id}`;
+
+export function loadSavedResourceSnapshot(id: string, storage: StorageLike | undefined = browserStorage()): SavedResourceSnapshot | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(snapshotStorageKey(id));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const result = savedResourceSnapshotSchema.safeParse(parsed);
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSavedResourceSnapshot(id: string, snapshot: SavedResourceSnapshot, storage: StorageLike | undefined = browserStorage()) {
+  if (!storage) return;
+  try {
+    storage.setItem(snapshotStorageKey(id), JSON.stringify(snapshot));
+  } catch {
+    // Ignore write failures
+  }
+}
+
+export function removeSavedResourceSnapshot(id: string, storage: StorageLike | undefined = browserStorage()) {
+  if (!storage) return;
+  try {
+    storage.removeItem(snapshotStorageKey(id));
+  } catch {
+    // Ignore remove failures
+  }
+}
+
 type StorageLike = Pick<Storage, "getItem" | "removeItem" | "setItem">;
 
 function browserStorage(): StorageLike | undefined {

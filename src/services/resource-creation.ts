@@ -118,6 +118,308 @@ export type ResourceDraftImportErrorCode =
   | "UNSUPPORTED_VERSION"
   | "INVALID_DRAFT";
 
+export type OpenApiImportErrorCode =
+  | "INVALID_JSON"
+  | "OVERSIZED"
+  | "UNSUPPORTED_VERSION"
+  | "INVALID_DOCUMENT"
+  | "NO_OPERATIONS";
+
+export class OpenApiImportError extends Error {
+  readonly code: OpenApiImportErrorCode;
+
+  constructor(code: OpenApiImportErrorCode, message: string) {
+    super(message);
+    this.name = "OpenApiImportError";
+    this.code = code;
+  }
+}
+
+export type OpenApiParameterInfo = {
+  name: string;
+  in: string;
+  required?: boolean;
+  description?: string;
+  schema?: JsonObject;
+};
+
+export type OpenApiOperationSummary = {
+  operationId: string;
+  method: string;
+  path: string;
+  summary?: string;
+  description?: string;
+  parameters: OpenApiParameterInfo[];
+  requestBodySchema?: JsonObject;
+  responseSchema?: JsonObject;
+};
+
+export const MAX_OPENAPI_IMPORT_BYTES = 1024 * 1024; // 1 MB limit
+
+/**
+ * Resolves internal $ref references within the OpenAPI document locally without making remote network calls.
+ */
+export function resolveLocalRef(ref: string, document: Record<string, unknown>): unknown {
+  if (!ref.startsWith("#/")) {
+    throw new OpenApiImportError(
+      "INVALID_DOCUMENT",
+      `External or remote references are not supported: ${ref}`
+    );
+  }
+
+  const parts = ref.substring(2).split("/");
+  let current: unknown = document;
+
+  for (const part of parts) {
+    if (typeof current !== "object" || current === null || !(part in current)) {
+      return undefined;
+    }
+    current = (current as Record<string, unknown>)[part];
+  }
+
+  return current;
+}
+
+export function resolveSchemaRefs(schema: unknown, document: Record<string, unknown>, seen = new Set<unknown>()): JsonObject {
+  if (typeof schema !== "object" || schema === null) {
+    return { type: "object" };
+  }
+
+  if (seen.has(schema)) {
+    return { type: "object" };
+  }
+  seen.add(schema);
+
+  const record = schema as Record<string, unknown>;
+  if (typeof record["$ref"] === "string") {
+    const resolved = resolveLocalRef(record["$ref"], document);
+    if (resolved && typeof resolved === "object") {
+      const cloned = JSON.parse(JSON.stringify(resolved)) as Record<string, unknown>;
+      delete cloned["$ref"];
+      return resolveSchemaRefs(cloned, document, seen);
+    }
+    return { type: "object" };
+  }
+
+  const result: JsonObject = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (key === "properties" && value && typeof value === "object") {
+      const props: Record<string, unknown> = {};
+      for (const [propKey, propVal] of Object.entries(value as Record<string, unknown>)) {
+        props[propKey] = resolveSchemaRefs(propVal, document, seen);
+      }
+      result["properties"] = props;
+    } else if (key === "items" && value && typeof value === "object") {
+      result["items"] = resolveSchemaRefs(value, document, seen);
+    } else if (Array.isArray(value)) {
+      result[key] = value.map((item) =>
+        typeof item === "object" && item !== null
+          ? resolveSchemaRefs(item, document, seen)
+          : item
+      );
+    } else if (value && typeof value === "object") {
+      result[key] = resolveSchemaRefs(value, document, seen);
+    } else {
+      result[key] = value;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Parses and extracts operations from an OpenAPI 3.0/3.1 document string.
+ */
+export function parseOpenApiDocument(raw: string): OpenApiOperationSummary[] {
+  if (new TextEncoder().encode(raw).byteLength > MAX_OPENAPI_IMPORT_BYTES) {
+    throw new OpenApiImportError(
+      "OVERSIZED",
+      `OpenAPI document exceeds maximum size of ${MAX_OPENAPI_IMPORT_BYTES / (1024 * 1024)} MB.`
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    throw new OpenApiImportError("INVALID_JSON", "The OpenAPI document is not valid JSON.");
+  }
+
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new OpenApiImportError("INVALID_DOCUMENT", "The OpenAPI document must be a JSON object.");
+  }
+
+  const doc = parsed as Record<string, unknown>;
+  const openapiVer = typeof doc["openapi"] === "string" ? doc["openapi"] : "";
+  const swaggerVer = typeof doc["swagger"] === "string" ? doc["swagger"] : "";
+
+  if (!openapiVer.startsWith("3.") && !swaggerVer.startsWith("2.")) {
+    throw new OpenApiImportError(
+      "UNSUPPORTED_VERSION",
+      "Unsupported OpenAPI version. Only OpenAPI 3.x and Swagger 2.x are supported."
+    );
+  }
+
+  const paths = doc["paths"];
+  if (!paths || typeof paths !== "object" || Array.isArray(paths)) {
+    throw new OpenApiImportError("NO_OPERATIONS", "The OpenAPI document contains no paths.");
+  }
+
+  const operations: OpenApiOperationSummary[] = [];
+  const httpMethods = ["get", "post", "put", "delete", "patch", "options", "head"];
+
+  for (const [pathKey, pathItemVal] of Object.entries(paths as Record<string, unknown>)) {
+    if (!pathItemVal || typeof pathItemVal !== "object" || Array.isArray(pathItemVal)) {
+      continue;
+    }
+
+    const pathItem = pathItemVal as Record<string, unknown>;
+    const commonParams = Array.isArray(pathItem["parameters"])
+      ? (pathItem["parameters"] as unknown[])
+      : [];
+
+    for (const method of httpMethods) {
+      if (!(method in pathItem)) continue;
+      const opVal = pathItem[method];
+      if (!opVal || typeof opVal !== "object" || Array.isArray(opVal)) continue;
+
+      const op = opVal as Record<string, unknown>;
+      const operationId =
+        typeof op["operationId"] === "string"
+          ? op["operationId"]
+          : `${method}_${pathKey.replace(/[^a-zA-Z0-9]/g, "_")}`;
+
+      const summary = typeof op["summary"] === "string" ? op["summary"] : undefined;
+      const description = typeof op["description"] === "string" ? op["description"] : undefined;
+
+      const rawParams = [
+        ...commonParams,
+        ...(Array.isArray(op["parameters"]) ? (op["parameters"] as unknown[]) : [])
+      ];
+
+      const parameters: OpenApiParameterInfo[] = [];
+      for (const pVal of rawParams) {
+        let paramObj = pVal;
+        if (isRecord(pVal) && typeof pVal["$ref"] === "string") {
+          const resolvedRef = resolveLocalRef(pVal["$ref"], doc);
+          if (resolvedRef && typeof resolvedRef === "object") {
+            paramObj = resolvedRef;
+          }
+        }
+
+        if (isRecord(paramObj) && typeof paramObj["name"] === "string") {
+          parameters.push({
+            name: paramObj["name"],
+            in: typeof paramObj["in"] === "string" ? paramObj["in"] : "query",
+            required: Boolean(paramObj["required"]),
+            description: typeof paramObj["description"] === "string" ? paramObj["description"] : undefined,
+            schema: paramObj["schema"] ? resolveSchemaRefs(paramObj["schema"], doc) : undefined
+          });
+        }
+      }
+
+      let requestBodySchema: JsonObject | undefined;
+      const reqBody = op["requestBody"];
+      if (isRecord(reqBody)) {
+        const content = reqBody["content"];
+        if (isRecord(content)) {
+          const jsonContent = content["application/json"];
+          if (isRecord(jsonContent) && jsonContent["schema"]) {
+            requestBodySchema = resolveSchemaRefs(jsonContent["schema"], doc);
+          }
+        }
+      }
+
+      let responseSchema: JsonObject | undefined;
+      const responses = op["responses"];
+      if (isRecord(responses)) {
+        const successResponse = responses["200"] || responses["201"] || responses["default"];
+        if (isRecord(successResponse)) {
+          const content = successResponse["content"];
+          if (isRecord(content)) {
+            const jsonContent = content["application/json"];
+            if (isRecord(jsonContent) && jsonContent["schema"]) {
+              responseSchema = resolveSchemaRefs(jsonContent["schema"], doc);
+            }
+          }
+        }
+      }
+
+      operations.push({
+        operationId,
+        method: method.toUpperCase(),
+        path: pathKey,
+        summary,
+        description,
+        parameters,
+        requestBodySchema,
+        responseSchema
+      });
+    }
+  }
+
+  if (operations.length === 0) {
+    throw new OpenApiImportError("NO_OPERATIONS", "No valid operations found in the OpenAPI document.");
+  }
+
+  return operations;
+}
+
+/**
+ * Maps an extracted OpenAPI operation into resource draft fields.
+ */
+export function applyOperationToDraft(draft: ResourceDraft, operation: OpenApiOperationSummary, baseUrl = ""): ResourceDraft {
+  const name = operation.summary || operation.operationId;
+  const description = operation.description || `Operation ${operation.method} ${operation.path}`;
+
+  // Convert parameters and request body to input schema
+  const inputProperties: Record<string, unknown> = {};
+  const inputRequired: string[] = [];
+
+  for (const param of operation.parameters) {
+    inputProperties[param.name] = param.schema || { type: "string", description: param.description };
+    if (param.required) {
+      inputRequired.push(param.name);
+    }
+  }
+
+  if (operation.requestBodySchema && typeof operation.requestBodySchema === "object") {
+    const bodySchema = operation.requestBodySchema;
+    if (bodySchema["properties"] && typeof bodySchema["properties"] === "object") {
+      Object.assign(inputProperties, bodySchema["properties"]);
+    }
+    if (Array.isArray(bodySchema["required"])) {
+      inputRequired.push(...(bodySchema["required"] as string[]));
+    }
+    if (!bodySchema["properties"] && Object.keys(inputProperties).length === 0) {
+      inputProperties["body"] = bodySchema;
+    }
+  }
+
+  const inputSchema: JsonObject = {
+    type: "object",
+    properties: inputProperties,
+    ...(inputRequired.length > 0 ? { required: Array.from(new Set(inputRequired)) } : {})
+  };
+
+  const outputSchema: JsonObject = operation.responseSchema || {
+    type: "object",
+    properties: {}
+  };
+
+  // Convert path parameters to template format (e.g. /users/{id})
+  const routeTemplate = operation.path.replace(/\{([^}]+)\}/g, "{$1}");
+
+  return updateDraft(draft, {
+    name: name.slice(0, 120),
+    description: description.slice(0, 1000),
+    url: baseUrl ? `${baseUrl.replace(/\/+$/, "")}${operation.path}` : draft.url,
+    routeTemplate,
+    inputSchema,
+    outputSchema
+  });
+}
+
 export class ResourceDraftImportError extends Error {
   readonly code: ResourceDraftImportErrorCode;
 
