@@ -19,6 +19,7 @@ import { triggerExport } from "@/lib/export-utils";
 import { DiagnosticBundlePanel } from "@/components/transactions/diagnostic-bundle-panel";
 import { SavedViews } from "@/components/transactions/saved-views";
 import { TransactionDetailPanel } from "@/components/transactions/transaction-detail-panel";
+import { RetryComparison } from "@/components/transactions/retry-comparison";
 import { ExportMenu } from "@/components/ui/export-menu";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -91,6 +92,7 @@ export function TransactionDashboard() {
   const [dateFrom, setDateFrom] = useState(initialFilters.dateFrom ?? "");
   const [dateTo, setDateTo] = useState(initialFilters.dateTo ?? "");
   const [isExporting, setIsExporting] = useState(false);
+  const [comparison, setComparison] = useState<[PaymentActivity, PaymentActivity] | null>(null);
   const [visibleColumns, setVisibleColumns] = useState(
     getVisibleColumns(
       "transaction-table",
@@ -471,114 +473,135 @@ export function TransactionDashboard() {
             description="Clear filters or wait for verification and settlement activity to be indexed."
           />
         ) : (
-          <Card>
-            <CardHeader className="flex flex-col gap-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="flex-1">
-                  <h2 className="text-lg font-semibold text-slate-950">Payment activity</h2>
-                  <p className="text-sm text-slate-600 mt-1">
-                    {paginatedActivity.length > 0
-                      ? `${paginatedActivity.length} record${paginatedActivity.length !== 1 ? "s" : ""} on this page`
-                      : "Loading..."}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <ExportMenu
-                    onExportJSON={handleExportJSON}
-                    onExportCSV={handleExportCSV}
-                    disabled={paginatedActivity.length === 0}
-                    isLoading={isExporting}
-                    tooltipLabel="Export current page as JSON or CSV"
-                  />
-                  <ColumnChooser
-                    tableId="transaction-table"
-                    columns={transactionTableColumns}
-                    requiredColumnIds={requiredTransactionColumns}
-                    onColumnsChange={handleColumnsChange}
-                    buttonLabel="Columns"
-                    storage={typeof window !== "undefined" ? window.localStorage : undefined}
-                  />
-                </div>
-              </div>
-            </CardHeader>
-            <CardBody className="relative overflow-x-auto">
-              {isLoading && (
-                <div className="absolute inset-0 flex items-center justify-center rounded-md bg-white/50 backdrop-blur-sm z-10">
-                  <div className="flex items-center gap-2 text-slate-600">
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span className="text-sm">Loading page...</span>
+          <>
+            {comparison ? (
+              <RetryComparison
+                first={comparison[0]}
+                second={comparison[1]}
+                onClose={() => setComparison(null)}
+              />
+            ) : null}
+            <Card>
+              <CardHeader className="flex flex-col gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex-1">
+                    <h2 className="text-lg font-semibold text-slate-950">Payment activity</h2>
+                    <p className="text-sm text-slate-600 mt-1">
+                      {paginatedActivity.length > 0
+                        ? `${paginatedActivity.length} record${paginatedActivity.length !== 1 ? "s" : ""} on this page`
+                        : "Loading..."}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <ExportMenu
+                      onExportJSON={handleExportJSON}
+                      onExportCSV={handleExportCSV}
+                      disabled={paginatedActivity.length === 0}
+                      isLoading={isExporting}
+                      tooltipLabel="Export current page as JSON or CSV"
+                    />
+                    <ColumnChooser
+                      tableId="transaction-table"
+                      columns={transactionTableColumns}
+                      requiredColumnIds={requiredTransactionColumns}
+                      onColumnsChange={handleColumnsChange}
+                      buttonLabel="Columns"
+                      storage={typeof window !== "undefined" ? window.localStorage : undefined}
+                    />
                   </div>
                 </div>
-              )}
-              <table className="w-full min-w-[980px] text-left text-sm">
-                <thead className="text-xs uppercase text-slate-500">
-                  <tr>
-                    {visibleColumns.includes("attempt") && (
-                      <th className="px-3 py-2 font-medium">Attempt</th>
-                    )}
-                    {visibleColumns.includes("seller") && (
-                      <th className="px-3 py-2 font-medium">Seller</th>
-                    )}
-                    {visibleColumns.includes("resource") && (
-                      <th className="px-3 py-2 font-medium">Resource</th>
-                    )}
-                    {visibleColumns.includes("status") && (
-                      <th className="px-3 py-2 font-medium">Status</th>
-                    )}
-                    {visibleColumns.includes("amount") && (
-                      <th className="px-3 py-2 font-medium">Amount</th>
-                    )}
-                    {visibleColumns.includes("created") && (
-                      <th className="px-3 py-2 font-medium">Created</th>
-                    )}
-                    {visibleColumns.includes("failure") && (
-                      <th className="px-3 py-2 font-medium">Failure</th>
-                    )}
-                    {visibleColumns.includes("evidence") && (
-                      <th className="px-3 py-2 font-medium">Evidence</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {paginatedActivity.map((item) => (
-                    <TransactionRow
-                      activity={item}
-                      key={item.attempt.id}
-                      onOpenTransaction={handleOpenTransaction}
-                      visibleColumns={visibleColumns}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            </CardBody>
+              </CardHeader>
+              <CardBody className="relative overflow-x-auto">
+                {isLoading && (
+                  <div className="absolute inset-0 flex items-center justify-center rounded-md bg-white/50 backdrop-blur-sm z-10">
+                    <div className="flex items-center gap-2 text-slate-600">
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      <span className="text-sm">Loading page...</span>
+                    </div>
+                  </div>
+                )}
+                <table className="w-full min-w-[980px] text-left text-sm">
+                  <thead className="text-xs uppercase text-slate-500">
+                    <tr>
+                      {visibleColumns.includes("attempt") && (
+                        <th className="px-3 py-2 font-medium">Attempt</th>
+                      )}
+                      {visibleColumns.includes("seller") && (
+                        <th className="px-3 py-2 font-medium">Seller</th>
+                      )}
+                      {visibleColumns.includes("resource") && (
+                        <th className="px-3 py-2 font-medium">Resource</th>
+                      )}
+                      {visibleColumns.includes("status") && (
+                        <th className="px-3 py-2 font-medium">Status</th>
+                      )}
+                      {visibleColumns.includes("amount") && (
+                        <th className="px-3 py-2 font-medium">Amount</th>
+                      )}
+                      {visibleColumns.includes("created") && (
+                        <th className="px-3 py-2 font-medium">Created</th>
+                      )}
+                      {visibleColumns.includes("failure") && (
+                        <th className="px-3 py-2 font-medium">Failure</th>
+                      )}
+                      {visibleColumns.includes("evidence") && (
+                        <th className="px-3 py-2 font-medium">Evidence</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {paginatedActivity.map((item) => {
+                      const session = item.receipt?.correlationId;
+                      const retry = session
+                        ? paginatedActivity.find(
+                            (candidate) =>
+                              candidate.attempt.id !== item.attempt.id &&
+                              candidate.receipt?.correlationId === session
+                          )
+                        : undefined;
+                      return (
+                        <TransactionRow
+                          activity={item}
+                          compareWith={retry}
+                          key={item.attempt.id}
+                          onCompare={(other) => setComparison([item, other])}
+                          onOpenTransaction={handleOpenTransaction}
+                          visibleColumns={visibleColumns}
+                        />
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </CardBody>
 
-            {/* Pagination controls */}
-            <div className="flex items-center justify-between border-t border-slate-200 px-6 py-4">
-              <Button
-                onClick={previousPage}
-                disabled={!hasPreviousPage || isLoading}
-                variant="secondary"
-                aria-label="Previous page"
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                Previous
-              </Button>
+              {/* Pagination controls */}
+              <div className="flex items-center justify-between border-t border-slate-200 px-6 py-4">
+                <Button
+                  onClick={previousPage}
+                  disabled={!hasPreviousPage || isLoading}
+                  variant="secondary"
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  Previous
+                </Button>
 
-              <span className="text-sm text-slate-600">
-                {hasPreviousPage || hasNextPage ? "Paginated view" : "Only page"}
-              </span>
+                <span className="text-sm text-slate-600">
+                  {hasPreviousPage || hasNextPage ? "Paginated view" : "Only page"}
+                </span>
 
-              <Button
-                onClick={nextPage}
-                disabled={!hasNextPage || isLoading}
-                variant="secondary"
-                aria-label="Next page"
-              >
-                Next
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </div>
-          </Card>
+                <Button
+                  onClick={nextPage}
+                  disabled={!hasNextPage || isLoading}
+                  variant="secondary"
+                  aria-label="Next page"
+                >
+                  Next
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </div>
+            </Card>
+          </>
         )}
 
         <TransactionDetailPanel activities={unfilteredActivity} />
@@ -589,10 +612,14 @@ export function TransactionDashboard() {
 
 function TransactionRow({
   activity,
+  compareWith,
+  onCompare,
   onOpenTransaction,
   visibleColumns
 }: {
   activity: PaymentActivity;
+  compareWith?: PaymentActivity;
+  onCompare: (other: PaymentActivity) => void;
   onOpenTransaction: (transactionId: string) => void;
   visibleColumns: string[];
 }) {
@@ -626,6 +653,15 @@ function TransactionRow({
           >
             View details
           </button>
+          {compareWith ? (
+            <button
+              className="ml-3 mt-2 text-xs font-medium text-indigo-700"
+              onClick={() => onCompare(compareWith)}
+              type="button"
+            >
+              Compare same-session retry
+            </button>
+          ) : null}
         </td>
       )}
       {visibleColumns.includes("seller") && (
