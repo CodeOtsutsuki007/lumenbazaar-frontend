@@ -111,6 +111,7 @@ type RecoverPaidFlowInput = {
   client?: Pick<LumenBazaarApiClient, "getReceipt">;
   receiptPolling?: ReceiptPollingOptions;
   resourceId: string;
+  expectedNetwork?: "stellar:testnet" | "stellar:pubnet";
   signal?: AbortSignal;
   storage?: StorageLike | null;
   timeoutMs?: number;
@@ -446,6 +447,13 @@ async function recoverPaidFlow(input: RecoverPaidFlowInput): Promise<PaidFlowOut
   const storage = input.storage === undefined ? browserSessionStorage() : input.storage;
   const recovery = loadRecovery(storage, input.resourceId);
   if (recovery === undefined) return undefined;
+  if (input.expectedNetwork !== undefined && input.expectedNetwork !== recovery.network) {
+    return {
+      message:
+        "The saved payment belongs to a different network. Its receipt remains locked to the original network.",
+      state: "indeterminate"
+    };
+  }
   const accountBinding = resolvePaymentAccountBinding(recovery.account, input.account);
   if (recovery.receiptId === undefined) {
     return {
