@@ -204,6 +204,118 @@ export function challengeSecondsRemaining(
   return Math.max(0, Math.ceil((challenge.expiresAt - now) / 1_000));
 }
 
+/**
+ * Placeholder substituted for anything that resembles signed or secret material
+ * when free-form text must still be rendered (for example paid response bodies).
+ */
+export const redactedChallengeValue = "[redacted]";
+
+export type ChallengeDetailFieldId =
+  | "network"
+  | "amount"
+  | "asset"
+  | "payTo"
+  | "resourceUrl"
+  | "authorizationWindow"
+  | "expiresAt"
+  | "challengeId";
+
+/**
+ * One reviewed challenge term that is safe to display and copy.
+ * Values are always plain scalars derived from the validated challenge,
+ * never serialized challenge, authorization, or header data.
+ */
+export type ChallengeDetailField = {
+  id: ChallengeDetailFieldId;
+  label: string;
+  value: string;
+};
+
+// Non-global on purpose: `.test` stays stateless. Redaction rebuilds global regexes.
+const secretMaterialPatterns: ReadonlyArray<RegExp> = [
+  /\bpayment-signature\b/i,
+  /\bsigned-auth-entry\b/i,
+  /\bauthorization\s*[:=]/i,
+  /\b(?:token|tokens|secret|api[_-]?key|credential|credentials)\s*[:=]/i,
+  /"?x-[a-z0-9-]*(?:signature|token|secret)[a-z0-9-]*"?\s*[:=]/i,
+  /-----begin [a-z ]*private key-----/i,
+  /\bbearer\s+[a-z0-9._~+/=-]+/i,
+  /\bsk-[a-z0-9]{8,}\b/i
+];
+
+/**
+ * Fail-closed guard for anything heading to the clipboard. Throws when the text
+ * resembles signed authorization data, tokens, credentials, or internal headers.
+ */
+export function assertNoSecretMaterial(text: string): void {
+  if (secretMaterialPatterns.some((pattern) => pattern.test(text))) {
+    throw new ChallengeError(
+      "CHALLENGE_MALFORMED",
+      "Challenge details were refused because they may contain signed or secret material."
+    );
+  }
+}
+
+/** Replaces secret-looking fragments in free-form text with the redaction placeholder. */
+export function redactSecretMaterial(text: string): string {
+  return secretMaterialPatterns.reduce(
+    (redacted, pattern) =>
+      redacted.replace(new RegExp(pattern.source, "gi"), redactedChallengeValue),
+    text
+  );
+}
+
+/**
+ * Builds the exact challenge fields exposed for review and support: network,
+ * asset, amount, pay-to address, resource URL, authorization window, expiry,
+ * and the challenge identifier (the validated terms fingerprint).
+ *
+ * The list is an allow-list. Challenge `extensions`, requirement `extra`, the
+ * preserved request headers, and any signed authorization data are never read,
+ * so they cannot reach the DOM or the clipboard through this path. Every value
+ * is also screened by `assertNoSecretMaterial`, which fails closed.
+ */
+export function challengeDetailFields(
+  challenge: ValidatedPaymentChallenge
+): ChallengeDetailField[] {
+  const fields = [
+    { id: "network", label: "Network", value: challenge.requirement.network },
+    { id: "amount", label: "Atomic amount", value: challenge.requirement.amount },
+    { id: "asset", label: "Asset contract", value: challenge.requirement.asset },
+    { id: "payTo", label: "Pay-to address", value: challenge.requirement.payTo },
+    { id: "resourceUrl", label: "Resource", value: challenge.challenge.resource.url },
+    {
+      id: "authorizationWindow",
+      label: "Authorization window (seconds)",
+      value: String(challenge.requirement.maxTimeoutSeconds)
+    },
+    {
+      id: "expiresAt",
+      label: "Expiry (UTC)",
+      value: new Date(challenge.expiresAt).toISOString()
+    },
+    { id: "challengeId", label: "Challenge identifier", value: challenge.fingerprint }
+  ] satisfies ChallengeDetailField[];
+
+  for (const field of fields) {
+    assertNoSecretMaterial(`${field.label}: ${field.value}`);
+  }
+  return fields;
+}
+
+/**
+ * Support-ready, plain-text summary of the reviewed challenge fields only.
+ * Safe to paste into a support ticket: it contains no signed payload, token,
+ * internal header, or serialized challenge/authorization object.
+ */
+export function challengeSupportSummary(challenge: ValidatedPaymentChallenge): string {
+  const summary = challengeDetailFields(challenge)
+    .map((field) => `${field.label}: ${field.value}`)
+    .join("\n");
+  assertNoSecretMaterial(summary);
+  return summary;
+}
+
 function decodeChallenge(encoded: string): PaymentRequiredV2 {
   try {
     const decoded = decodePaymentRequiredHeader(encoded);

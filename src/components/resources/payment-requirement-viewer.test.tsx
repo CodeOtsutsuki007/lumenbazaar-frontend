@@ -1,8 +1,20 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PaymentRequirementViewer } from "./payment-requirement-viewer";
 import type { ResourcePaymentSummary } from "@/services/api/schemas";
+
+const trustedAssetContractId = "CBZXN7PIRZGNMHGAIQW7QEJWW36L5CVVNRYANMDW2G3QOF2VCR4DQSQE";
+
+function stubClipboard() {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+    writable: true
+  });
+  return writeText;
+}
 
 describe("PaymentRequirementViewer", () => {
   const baseRequirement: ResourcePaymentSummary = {
@@ -40,9 +52,12 @@ describe("PaymentRequirementViewer", () => {
 
       render(<PaymentRequirementViewer requirement={requirement} />);
 
-      expect(
-        screen.getByText("CBZXN7PIRZGNMHGAIQW7QEJWW36L5CVVNRYANMDW2G3QOF2VCR4DQSQE")
-      ).toBeInTheDocument();
+      // The contract ID is rendered both as a reviewed field and inside the
+      // registry comparison, so query for every occurrence.
+      const contractValues = screen.getAllByText(
+        "CBZXN7PIRZGNMHGAIQW7QEJWW36L5CVVNRYANMDW2G3QOF2VCR4DQSQE"
+      );
+      expect(contractValues.length).toBeGreaterThan(0);
       expect(screen.getByText("Contract addresses match")).toBeInTheDocument();
     });
   });
@@ -338,6 +353,79 @@ describe("PaymentRequirementViewer", () => {
       const h3 = container.querySelector("h3");
       expect(h3).toBeInTheDocument();
       expect(h3?.textContent).toContain("Unknown Asset");
+    });
+  });
+
+  describe("reviewed field exposure and redaction", () => {
+    const requirementWithSecretExtensions: ResourcePaymentSummary = {
+      ...baseRequirement,
+      extensions: {
+        assetContractId: trustedAssetContractId,
+        internalAuthToken: "sk-abcdef12345678",
+        paymentSignature: "opaque-signed-payload"
+      } as ResourcePaymentSummary["extensions"]
+    };
+
+    it("renders only reviewed catalog fields and no raw requirement payload", () => {
+      const { container } = render(
+        <PaymentRequirementViewer requirement={requirementWithSecretExtensions} />
+      );
+
+      expect(screen.getByText("Catalog payment summary")).toBeInTheDocument();
+      expect(screen.getByText(requirementWithSecretExtensions.network)).toBeInTheDocument();
+      expect(
+        screen.getByText(requirementWithSecretExtensions.assetIssuer)
+      ).toBeInTheDocument();
+      expect(screen.getByText(requirementWithSecretExtensions.payTo)).toBeInTheDocument();
+      expect(screen.getByText(requirementWithSecretExtensions.resourceId)).toBeInTheDocument();
+      expect(screen.getAllByText(trustedAssetContractId).length).toBeGreaterThan(0);
+
+      const html = container.innerHTML;
+      expect(html).not.toContain("internalAuthToken");
+      expect(html).not.toContain("sk-abcdef");
+      expect(html).not.toContain("opaque-signed-payload");
+      expect(html).not.toContain('"resourceId"');
+      expect(html).not.toContain('"assetIssuer"');
+    });
+
+    it("copies an individual field only after confirmation", async () => {
+      const writeText = stubClipboard();
+
+      render(<PaymentRequirementViewer requirement={requirementWithSecretExtensions} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Copy Pay-to address" }));
+      expect(writeText).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Confirm copy Pay-to address" }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText).toHaveBeenCalledWith(requirementWithSecretExtensions.payTo);
+    });
+
+    it("copies the atomic amount string rather than a serialized payload", async () => {
+      const writeText = stubClipboard();
+
+      render(<PaymentRequirementViewer requirement={requirementWithSecretExtensions} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Copy Amount" }));
+      fireEvent.click(screen.getByRole("button", { name: "Confirm copy Amount" }));
+
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText).toHaveBeenCalledWith(requirementWithSecretExtensions.amount);
+      const copied = writeText.mock.calls[0]?.[0] as string;
+      expect(copied).not.toContain("{");
+      expect(copied).not.toContain("extensions");
+    });
+
+    it("wraps long values so mobile layout cannot break", () => {
+      render(<PaymentRequirementViewer requirement={requirementWithSecretExtensions} />);
+
+      const payToValue = screen.getByText(requirementWithSecretExtensions.payTo);
+      expect(payToValue.className).toContain("break-all");
+      expect(payToValue.parentElement?.className).toContain("min-w-0");
+
+      const contractValues = screen.getAllByText(trustedAssetContractId);
+      const contractValue = contractValues[0];
+      expect(contractValue?.className).toContain("break-all");
     });
   });
 });

@@ -16,10 +16,14 @@ import {
   type SignedPaymentAuthorization
 } from "@/services/x402/authorization";
 import {
+  assertNoSecretMaterial,
+  challengeDetailFields,
   challengeSecondsRemaining,
+  challengeSupportSummary,
   ChallengeError,
   expectedTermsForResource,
   isChallengeExpired,
+  redactSecretMaterial,
   requestPaymentChallenge,
   type ValidatedPaymentChallenge
 } from "@/services/x402/challenge";
@@ -30,6 +34,8 @@ import {
   type PaidFlowState
 } from "@/services/x402/paid-flow";
 import { explorerTransactionUrl } from "@/services/payments";
+
+import { DetailField } from "./detail-field";
 
 type PaymentChallengePanelProps = {
   resource: Resource;
@@ -47,6 +53,8 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
   const [flowState, setFlowState] = useState<PaidFlowState>();
   const [outcome, setOutcome] = useState<PaidFlowOutcome>();
   const [clock, setClock] = useState(() => Date.now());
+  const [summaryArmed, setSummaryArmed] = useState(false);
+  const [summaryCopied, setSummaryCopied] = useState(false);
   const activeRequest = useRef<AbortController | null>(null);
   const fingerprint = useRef<string | undefined>(undefined);
   const errorId = useId();
@@ -197,6 +205,31 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
     }
   }
 
+  /**
+   * Copies the reviewed support summary (allow-listed fields only) after an
+   * explicit confirmation. Signed payloads, tokens, and headers are never part
+   * of the summary, and the write is refused if any secret-like text appears.
+   */
+  async function copySupportSummary() {
+    if (challenge === undefined) return;
+    try {
+      const summary = challengeSupportSummary(challenge);
+      assertNoSecretMaterial(summary);
+      await navigator.clipboard.writeText(summary);
+    } catch {
+      setSummaryArmed(false);
+      setSummaryCopied(false);
+      setError(
+        "CHALLENGE_MALFORMED: The support summary copy was blocked to avoid disclosing signed material."
+      );
+      return;
+    }
+
+    setSummaryArmed(false);
+    setSummaryCopied(true);
+    window.setTimeout(() => setSummaryCopied(false), 2_000);
+  }
+
   return (
     <Card>
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -277,16 +310,35 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
               </div>
             ) : null}
             <dl className="grid gap-4 text-sm md:grid-cols-2 xl:grid-cols-3">
-              <Field label="Network" value={challenge.requirement.network} />
-              <Field label="Atomic amount" value={challenge.requirement.amount} />
-              <Field label="Asset contract" value={challenge.requirement.asset} wrap />
-              <Field label="Recipient" value={challenge.requirement.payTo} wrap />
-              <Field label="Resource" value={challenge.challenge.resource.url} wrap />
-              <Field
-                label="Authorization window"
-                value={`${challenge.requirement.maxTimeoutSeconds} seconds`}
-              />
+              {challengeDetailFields(challenge).map((field) => (
+                <DetailField field={field} key={field.id} />
+              ))}
             </dl>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Button
+                onClick={() => {
+                  setSummaryCopied(false);
+                  if (summaryArmed) {
+                    void copySupportSummary();
+                    return;
+                  }
+                  setSummaryArmed(true);
+                }}
+                type="button"
+                variant="secondary"
+              >
+                <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+                {summaryCopied
+                  ? "Copied support summary"
+                  : summaryArmed
+                    ? "Confirm copy support summary"
+                    : "Copy support summary"}
+              </Button>
+              <p className="text-xs text-slate-500">
+                The summary contains reviewed terms only: network, asset, amount, pay-to address,
+                expiry, and challenge identifier. Signed payloads and headers are never included.
+              </p>
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
               {authorization === undefined ? (
                 <span className="text-sm text-slate-600">
@@ -438,7 +490,7 @@ function PaymentOutcome({ outcome }: { outcome: PaidFlowOutcome }) {
             className="mt-2 max-h-80 overflow-auto rounded-md bg-slate-950 p-4 text-xs leading-5 text-white"
             tabIndex={0}
           >
-            {formatPaidResponse(outcome.paidResponse.body)}
+            {redactSecretMaterial(formatPaidResponse(outcome.paidResponse.body))}
           </pre>
         </div>
       ) : null}

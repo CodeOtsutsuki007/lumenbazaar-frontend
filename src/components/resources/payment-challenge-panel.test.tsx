@@ -7,6 +7,7 @@ import { demoResources, demoSupportedPaymentSchemes } from "@/fixtures/lumenbaza
 import { apiClient } from "@/services/api/client";
 import * as authorization from "@/services/x402/authorization";
 import * as challenge from "@/services/x402/challenge";
+import type { ValidatedPaymentChallenge } from "@/services/x402/challenge";
 
 import { PaymentChallengePanel } from "./payment-challenge-panel";
 
@@ -14,9 +15,11 @@ const resource = {
   ...demoResources[0]!,
   url: "https://seller.example/weather?city=Lagos"
 };
+// Must be a schema-valid Soroban contract ID so the decoded challenge parses.
+const assetContract = "CB256KDRXDO2FYJN3YBYZE5KCU46WIIE67DRP5T7HI45DRH2GM6YOJFS";
 const requirement = {
   amount: "500000",
-  asset: "CASSETDEMO",
+  asset: assetContract,
   extra: {
     assetCode: resource.assetCode,
     assetIssuer: resource.assetIssuer
@@ -31,6 +34,46 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+function stubClipboard() {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+    writable: true
+  });
+  return writeText;
+}
+
+/**
+ * Deterministic validated challenge whose opaque containers deliberately hold
+ * signed/secret-looking values. None of them may reach the DOM or clipboard.
+ */
+function secretLadenValidatedChallenge(): ValidatedPaymentChallenge {
+  return {
+    challenge: {
+      accepts: [
+        {
+          ...requirement,
+          extra: {
+            assetCode: resource.assetCode,
+            assetIssuer: resource.assetIssuer,
+            sessionToken: "bearer leak-material",
+            "x-payment-signature": "signed-auth-entry-xdr"
+          }
+        }
+      ],
+      extensions: { "x-debug-api-key": "sk-abcdef12345678" },
+      resource: { url: resource.url },
+      x402Version: 2
+    },
+    expiresAt: 61_000,
+    fingerprint: "fp-detail",
+    receivedAt: 1_000,
+    request: { headers: [], method: "GET", url: resource.url },
+    requirement
+  } as unknown as ValidatedPaymentChallenge;
+}
 
 describe("PaymentChallengePanel", () => {
   it("displays only terms validated from the canonical endpoint challenge", async () => {
@@ -162,5 +205,83 @@ describe("PaymentChallengePanel", () => {
 
     // fetch was called twice (initial + refresh)
     expect(firstFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it(
+    "displays the reviewed challenge fields, expiry, and identifier without signed material",
+    async () => {
+    vi.spyOn(apiClient, "getSupported").mockResolvedValue(demoSupportedPaymentSchemes);
+    vi.spyOn(challenge, "requestPaymentChallenge").mockResolvedValue(
+      secretLadenValidatedChallenge()
+    );
+
+    render(<PaymentChallengePanel resource={resource} source="api" />);
+    fireEvent.click(screen.getByRole("button", { name: "Request terms" }));
+
+    expect(await screen.findByText("Validated x402 v2 exact")).toBeInTheDocument();
+    expect(screen.getByText(requirement.network)).toBeInTheDocument();
+    expect(screen.getByText(requirement.amount)).toBeInTheDocument();
+    expect(screen.getByText(assetContract)).toBeInTheDocument();
+    expect(screen.getByText(requirement.payTo)).toBeInTheDocument();
+    expect(screen.getByText(resource.url)).toBeInTheDocument();
+    expect(screen.getByText("1970-01-01T00:01:01.000Z")).toBeInTheDocument();
+    expect(screen.getByText("fp-detail")).toBeInTheDocument();
+
+    const visibleText = document.body.textContent ?? "";
+    expect(visibleText).not.toContain("sessionToken");
+    expect(visibleText).not.toContain("bearer leak-material");
+    expect(visibleText).not.toContain("x-payment-signature");
+    expect(visibleText).not.toContain("signed-auth-entry");
+    expect(visibleText).not.toContain("sk-abcdef");
+    expect(visibleText).not.toContain("opaque-signed-payload");
+  });
+
+  it("copies a single challenge field only after confirmation", async () => {
+    vi.spyOn(apiClient, "getSupported").mockResolvedValue(demoSupportedPaymentSchemes);
+    vi.spyOn(challenge, "requestPaymentChallenge").mockResolvedValue(
+      secretLadenValidatedChallenge()
+    );
+    const writeText = stubClipboard();
+
+    render(<PaymentChallengePanel resource={resource} source="api" />);
+    fireEvent.click(screen.getByRole("button", { name: "Request terms" }));
+    await screen.findByText("Validated x402 v2 exact");
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy Pay-to address" }));
+    expect(writeText).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm copy Pay-to address" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText).toHaveBeenCalledWith(requirement.payTo);
+  });
+
+  it("copies a support summary containing only reviewed terms", async () => {
+    vi.spyOn(apiClient, "getSupported").mockResolvedValue(demoSupportedPaymentSchemes);
+    vi.spyOn(challenge, "requestPaymentChallenge").mockResolvedValue(
+      secretLadenValidatedChallenge()
+    );
+    const writeText = stubClipboard();
+
+    render(<PaymentChallengePanel resource={resource} source="api" />);
+    fireEvent.click(screen.getByRole("button", { name: "Request terms" }));
+    await screen.findByText("Validated x402 v2 exact");
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy support summary" }));
+    expect(writeText).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm copy support summary" })
+    );
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+
+    const summary = writeText.mock.calls[0]?.[0] as string;
+    expect(summary).toContain("Network: stellar:testnet");
+    expect(summary).toContain("Atomic amount: 500000");
+    expect(summary).toContain(`Pay-to address: ${requirement.payTo}`);
+    expect(summary).toContain("Challenge identifier: fp-detail");
+    expect(summary).toContain("Expiry (UTC): 1970-01-01T00:01:01.000Z");
+    expect(summary).not.toContain("sessionToken");
+    expect(summary).not.toContain("sk-abcdef");
+    expect(summary).not.toContain("payment-signature");
   });
 });

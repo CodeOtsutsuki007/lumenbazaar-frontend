@@ -111,7 +111,7 @@ describe("ContractAddressComparison", () => {
   });
 
   describe("copy to clipboard", () => {
-    it("copies contract address on button click", async () => {
+    it("copies contract address only after confirmation", async () => {
       const user = userEvent.setup();
       const clipboardWriteText = vi.fn().mockResolvedValue(undefined);
       Object.assign(navigator, { clipboard: { writeText: clipboardWriteText } });
@@ -120,9 +120,10 @@ describe("ContractAddressComparison", () => {
         <ContractAddressComparison contractId={testContractId} />
       );
 
-      const copyButton = screen.getByLabelText("Copy contract address");
-      await user.click(copyButton);
+      await user.click(screen.getByLabelText("Copy contract address"));
+      expect(clipboardWriteText).not.toHaveBeenCalled();
 
+      await user.click(screen.getByLabelText("Confirm copy contract address"));
       expect(clipboardWriteText).toHaveBeenCalledWith(testContractId);
     });
 
@@ -138,6 +139,7 @@ describe("ContractAddressComparison", () => {
 
       const copyButton = screen.getByLabelText("Copy contract address");
       await user.click(copyButton);
+      await user.click(screen.getByLabelText("Confirm copy contract address"));
 
       // Check that button title changes to indicate success
       expect(copyButton).toHaveAttribute("title", "Copied!");
@@ -161,7 +163,7 @@ describe("ContractAddressComparison", () => {
       expect(copyButton).toHaveAttribute("type", "button");
     });
 
-    it("copy button is keyboard accessible", async () => {
+    it("copy button is keyboard accessible with confirmation", async () => {
       const user = userEvent.setup();
       const clipboardWriteText = vi.fn().mockResolvedValue(undefined);
       Object.assign(navigator, { clipboard: { writeText: clipboardWriteText } });
@@ -173,6 +175,9 @@ describe("ContractAddressComparison", () => {
       const copyButton = screen.getByLabelText("Copy contract address");
       copyButton.focus();
       expect(copyButton).toHaveFocus();
+
+      await user.keyboard("{Enter}");
+      expect(clipboardWriteText).not.toHaveBeenCalled();
 
       await user.keyboard("{Enter}");
       expect(clipboardWriteText).toHaveBeenCalledWith(testContractId);
@@ -272,8 +277,9 @@ describe("ContractAddressComparison", () => {
 
       const copyButton = screen.getByLabelText("Copy contract address");
       await user.click(copyButton);
+      await user.click(screen.getByLabelText("Confirm copy contract address"));
 
-      // Should not crash; button should remain in default state
+      // Should not crash; button should return to the default state
       expect(copyButton).toHaveAttribute("title", "Copy to clipboard");
     });
   });

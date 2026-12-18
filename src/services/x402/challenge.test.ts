@@ -5,11 +5,16 @@ import { describe, expect, it, vi } from "vitest";
 import type { Resource, SupportedPaymentSchemes } from "@/services/api/schemas";
 
 import {
+  assertNoSecretMaterial,
   assertChallengeFresh,
+  challengeDetailFields,
   challengeSecondsRemaining,
+  challengeSupportSummary,
   ChallengeError,
   expectedTermsForResource,
   isChallengeExpired,
+  redactSecretMaterial,
+  redactedChallengeValue,
   requestPaymentChallenge,
   type ExpectedChallengeTerms
 } from "./challenge";
@@ -195,6 +200,110 @@ describe("x402 v2 challenge handling", () => {
       })
     ).rejects.toMatchObject({ code: "CHALLENGE_MISMATCH" });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("challenge detail exposure", () => {
+  const secretLadenChallenge = {
+    accepts: [
+      {
+        ...requirement,
+        extra: {
+          assetCode: "USDC",
+          assetIssuer: requirement.extra.assetIssuer,
+          sessionToken: "bearer leak-material",
+          "x-payment-signature": "signed-auth-entry-xdr"
+        }
+      }
+    ],
+    extensions: {
+      "x-debug-api-key": "sk-abcdef12345678",
+      paymentSignature: "opaque-signed-payload"
+    },
+    resource: deployedCompatibleChallenge.resource,
+    x402Version: 2 as const
+  };
+
+  async function validatedWithSecretMaterial() {
+    return requestPaymentChallenge(request(), expected, {
+      fetchImpl: challengeFetch(secretLadenChallenge),
+      now: () => 1_000
+    });
+  }
+
+  it("exposes exactly the reviewed challenge fields for display and support", async () => {
+    const validated = await validatedWithSecretMaterial();
+    const fields = challengeDetailFields(validated);
+
+    expect(fields.map((field) => field.id)).toEqual([
+      "network",
+      "amount",
+      "asset",
+      "payTo",
+      "resourceUrl",
+      "authorizationWindow",
+      "expiresAt",
+      "challengeId"
+    ]);
+
+    const values = Object.fromEntries(fields.map((field) => [field.id, field.value]));
+    expect(values.network).toBe("stellar:testnet");
+    expect(values.amount).toBe("500000");
+    expect(values.asset).toBe(requirement.asset);
+    expect(values.payTo).toBe(requirement.payTo);
+    expect(values.resourceUrl).toBe(resourceUrl);
+    expect(values.authorizationWindow).toBe("60");
+    expect(values.expiresAt).toBe("1970-01-01T00:01:01.000Z");
+    expect(values.challengeId).toBe(validated.fingerprint);
+  });
+
+  it("keeps signed, token, and header material out of the support summary", async () => {
+    const validated = await validatedWithSecretMaterial();
+    const summary = challengeSupportSummary(validated);
+
+    expect(summary).toContain("Network: stellar:testnet");
+    expect(summary).toContain("Atomic amount: 500000");
+    expect(summary).toContain(`Asset contract: ${requirement.asset}`);
+    expect(summary).toContain(`Pay-to address: ${requirement.payTo}`);
+    expect(summary).toContain(`Challenge identifier: ${validated.fingerprint}`);
+    expect(summary).not.toContain("sessionToken");
+    expect(summary).not.toContain("bearer");
+    expect(summary).not.toContain("sk-");
+    expect(summary).not.toContain("payment-signature");
+    expect(summary).not.toContain("paymentSignature");
+    expect(summary).not.toContain("signed-auth-entry");
+    expect(summary).not.toContain("opaque-signed-payload");
+  });
+
+  it("redacts signed and secret fragments from free-form text", () => {
+    const redacted = redactSecretMaterial(
+      [
+        "PAYMENT-SIGNATURE: opaque-signed-value",
+        '{"token":"bearer leak-material","api_key":"sk-abcdef12345678"}',
+        "x-internal-secret: hidden"
+      ].join("\n")
+    );
+
+    expect(redacted).not.toContain("opaque-signed-value");
+    expect(redacted).not.toContain("bearer leak-material");
+    expect(redacted).not.toContain("sk-abcdef12345678");
+    expect(redacted).toContain(redactedChallengeValue);
+  });
+
+  it("fails closed when copy text resembles signed or secret material", () => {
+    expect(() => assertNoSecretMaterial("payment-signature: opaque")).toThrowError(
+      expect.objectContaining({ code: "CHALLENGE_MALFORMED" })
+    );
+    expect(() => assertNoSecretMaterial("api_key=sk-abcdef12345678")).toThrowError(
+      expect.objectContaining({ code: "CHALLENGE_MALFORMED" })
+    );
+    expect(() => assertNoSecretMaterial("token: abc")).toThrowError(
+      expect.objectContaining({ code: "CHALLENGE_MALFORMED" })
+    );
+    expect(() => assertNoSecretMaterial("Network: stellar:testnet")).not.toThrow();
+    expect(() =>
+      assertNoSecretMaterial(`Pay-to address: ${requirement.payTo}`)
+    ).not.toThrow();
   });
 });
 

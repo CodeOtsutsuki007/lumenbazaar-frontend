@@ -3,6 +3,7 @@
 import { Copy, AlertCircle, Check } from "lucide-react";
 import { useState } from "react";
 import type { AssetMetadata } from "@/config/networks";
+import { assertNoSecretMaterial } from "@/services/x402/challenge";
 
 export type ContractAddressComparisonProps = {
   /** Full Soroban contract ID from the payment requirement (C* format, 56 chars) */
@@ -51,15 +52,28 @@ export function ContractAddressComparison({
   className
 }: ContractAddressComparisonProps) {
   const [copied, setCopied] = useState(false);
+  const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
 
+  /**
+   * Two-step copy: the first click only arms the confirmation, the second click
+   * writes the contract ID. The value is screened for signed or secret-looking
+   * material before any clipboard write, so copies fail closed.
+   */
   const copyContract = async () => {
+    if (!awaitingConfirmation) {
+      setAwaitingConfirmation(true);
+      return;
+    }
+
     try {
+      assertNoSecretMaterial(contractId);
       await navigator.clipboard.writeText(contractId);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Silently fail if clipboard access is denied
-      console.warn("Failed to copy contract address to clipboard");
+      setCopied(false);
+    } finally {
+      setAwaitingConfirmation(false);
     }
   };
 
@@ -85,8 +99,10 @@ export function ContractAddressComparison({
             type="button"
             onClick={copyContract}
             className="mt-1 flex-shrink-0 rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-0"
-            aria-label="Copy contract address"
-            title={copied ? "Copied!" : "Copy to clipboard"}
+            aria-label={
+              awaitingConfirmation ? "Confirm copy contract address" : "Copy contract address"
+            }
+            title={copied ? "Copied!" : awaitingConfirmation ? "Confirm copy" : "Copy to clipboard"}
           >
             {copied ? (
               <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
