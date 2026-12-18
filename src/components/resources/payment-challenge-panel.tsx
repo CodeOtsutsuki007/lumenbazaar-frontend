@@ -10,6 +10,7 @@ import { loadRuntimeConfig } from "@/config/runtime";
 import { apiClient } from "@/services/api/client";
 import type { Resource } from "@/services/api/schemas";
 import { readActiveWalletAccount } from "@/services/wallets";
+import { checkPaymentPreflight, type PreflightCheckError } from "@/services/stellar/preflight";
 import {
   AuthorizationError,
   authorizePaymentChallenge,
@@ -40,6 +41,7 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
   const [challenge, setChallenge] = useState<ValidatedPaymentChallenge>();
   const [authorization, setAuthorization] = useState<SignedPaymentAuthorization>();
   const [error, setError] = useState<string>();
+  const [preflightError, setPreflightError] = useState<PreflightCheckError>();
   const [isLoading, setIsLoading] = useState(false);
   const [isSigning, setIsSigning] = useState(false);
   const [isCheckingFinality, setIsCheckingFinality] = useState(false);
@@ -72,6 +74,7 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
       .then((account) =>
         paidFlowCoordinator.recover({
           account,
+          expectedNetwork: resource.network,
           resourceId: resource.id,
           signal: controller.signal
         })
@@ -139,6 +142,28 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
     setAuthorization(undefined);
     setIsSigning(true);
     try {
+      const account = await readActiveWalletAccount();
+      if (!account) {
+        setError(
+          "WALLET_DISCONNECTED: Connect a Freighter account before checking payment readiness."
+        );
+        return;
+      }
+      const preflight = await checkPaymentPreflight({
+        publicKey: account,
+        assetCode: resource.assetCode,
+        assetIssuer: resource.assetIssuer,
+        requiredAmount: challenge.requirement.amount,
+        network: resource.network
+      });
+      if (!preflight.success) {
+        setAuthorization(undefined);
+        setPreflightError(preflight.error);
+        if (preflight.error.code !== "TRUSTLINE_REQUIRED" || resource.network !== "stellar:testnet")
+          setError(preflight.error.message);
+        return;
+      }
+      setPreflightError(undefined);
       setAuthorization(await authorizePaymentChallenge(challenge));
     } catch (caught) {
       setError(
@@ -276,6 +301,52 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
                 This challenge has expired. Refresh terms to request a new one.
               </div>
             ) : null}
+            {preflightError?.code === "TRUSTLINE_REQUIRED" &&
+            resource.network === "stellar:testnet" ? (
+              <div
+                className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+                role="alert"
+              >
+                <p className="font-semibold">
+                  Testnet trustline required for {preflightError.assetCode}.
+                </p>
+                <p className="mt-1 break-all">Issuer: {preflightError.assetIssuer}</p>
+                <ol className="mt-2 list-decimal space-y-1 pl-5">
+                  <li>Verify that this issuer is the intended asset.</li>
+                  <li>
+                    In Freighter, switch to Stellar Testnet and use Manage Assets to add the
+                    verified asset. Review and approve inside the wallet.
+                  </li>
+                  <li>
+                    Return and choose “Check again and authorize”; preflight runs again before
+                    signing. Canceling keeps payment blocked.
+                  </li>
+                </ol>
+                <a
+                  className="mt-3 inline-flex min-h-9 items-center gap-2 rounded-md border border-amber-400 px-3 py-2 font-medium hover:bg-amber-100"
+                  href={
+                    "https://stellar.expert/explorer/testnet/asset/" +
+                    encodeURIComponent(preflightError.assetCode) +
+                    "-" +
+                    encodeURIComponent(preflightError.assetIssuer)
+                  }
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  <ExternalLink aria-hidden="true" className="h-4 w-4" />
+                  Verify testnet asset
+                </a>
+                <Button
+                  className="ml-2 mt-3"
+                  disabled={isSigning || isExpired}
+                  onClick={() => void authorize()}
+                  type="button"
+                  variant="secondary"
+                >
+                  Check again and authorize
+                </Button>
+              </div>
+            ) : null}
             <dl className="grid gap-4 text-sm md:grid-cols-2 xl:grid-cols-3">
               <Field label="Network" value={challenge.requirement.network} />
               <Field label="Atomic amount" value={challenge.requirement.amount} />
@@ -309,7 +380,7 @@ export function PaymentChallengePanel({ resource, source }: PaymentChallengePane
                   aria-describedby={isExpired ? errorId : undefined}
                 >
                   <WalletCards aria-hidden="true" className="h-4 w-4" />
-                  {isSigning ? "Authorizing" : "Authorize payment"}
+                  {isSigning ? "Checking wallet" : "Authorize payment"}
                 </Button>
               ) : (
                 <Button
