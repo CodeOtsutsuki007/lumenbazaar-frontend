@@ -6,6 +6,15 @@ import type { RuntimeEnvironment } from "@/config/runtime";
 import { paymentActivityStatus, type PaymentActivity } from "@/services/payments";
 import { currentRuntimeMode, requireDemoMode } from "@/services/runtime-mode";
 
+export type CertificateExpiryStatus = "healthy" | "expiring_soon" | "expired" | "unknown";
+
+export type EndpointCertificateInfo = {
+  domain: string;
+  expiresAt: string | null;
+  status: CertificateExpiryStatus;
+  daysRemaining: number | null;
+};
+
 export type SellerDashboardSnapshot = {
   identityStatus: "connected" | "missing";
   recentPayments: Receipt[];
@@ -13,6 +22,7 @@ export type SellerDashboardSnapshot = {
   resources: Resource[];
   seller: Seller;
   verificationStatus: "verified" | "unverified";
+  certificateInfo?: EndpointCertificateInfo;
 };
 
 export function loadSellerDashboard(
@@ -29,13 +39,22 @@ export function loadSellerDashboard(
   const resources = demoResources.filter((resource) => resource.sellerId === seller.id);
   const recentPayments = demoReceipts.filter((receipt) => receipt.sellerId === seller.id);
 
+  const expiresAt = seller.domainVerifiedAt !== null ? "2026-11-07T12:00:00.000Z" : null;
+  const certificateInfo: EndpointCertificateInfo = {
+    domain: seller.domain,
+    expiresAt,
+    status: "healthy",
+    daysRemaining: 30
+  };
+
   return {
     identityStatus: seller.walletAddress.length > 0 ? "connected" : "missing",
     recentPayments,
     resourceCount: resources.length,
     resources,
     seller,
-    verificationStatus: seller.domainVerifiedAt === null ? "unverified" : "verified"
+    verificationStatus: seller.domainVerifiedAt === null ? "unverified" : "verified",
+    certificateInfo
   };
 }
 

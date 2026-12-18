@@ -9,6 +9,7 @@ import { isDemoMode, loadRuntimeConfig } from "@/config/runtime";
 import { loadSellerDashboard } from "@/services/seller-dashboard";
 
 import { SellerDomainVerifier } from "./seller-domain-verifier";
+import { CertificateExpiryBadge } from "./certificate-expiry-badge";
 
 export function SellerDashboard() {
   const mode = loadRuntimeConfig().environment;
@@ -69,6 +70,9 @@ export function SellerDashboard() {
             {readyToPublish ? "Ready to publish" : "Action required"}
           </Badge>
           <Badge tone="neutral">{snapshot.seller.domain}</Badge>
+          {snapshot.certificateInfo && (
+            <CertificateExpiryBadge certificate={snapshot.certificateInfo} />
+          )}
         </div>
 
         <div className="grid gap-4 lg:grid-cols-4">

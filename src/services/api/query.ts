@@ -20,6 +20,18 @@ export function createQueryClient() {
   });
 }
 
+export function getQueryObserverLeakCount(queryClient: QueryClient): number {
+  const cache = queryClient.getQueryCache();
+  let totalListeners = 0;
+  for (const query of cache.getAll()) {
+    // @ts-expect-error internal listeners count or observer count
+    if (typeof query.getObserversCount === "function") {
+      totalListeners += query.getObserversCount();
+    }
+  }
+  return totalListeners;
+}
+
 export const queryKeys = {
   comparison: (resourceIds: string[]) => ["comparison", resourceIds] as const,
   conformance: ["conformance"] as const,

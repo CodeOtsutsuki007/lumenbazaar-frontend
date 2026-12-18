@@ -1,5 +1,14 @@
 import type { JsonObject, JsonValue } from "@/services/api/schemas";
 
+export const SCHEMA_VIRTUALIZATION_THRESHOLD = 50;
+
+export type FlattenedSchemaRow = {
+  depth: number;
+  key: string;
+  path: string;
+  type: string;
+};
+
 export type SchemaValidationStatus = {
   inputValid: boolean;
   outputValid: boolean;
@@ -79,4 +88,38 @@ function isObjectSchema(schema: JsonObject) {
 
 function isPlainObject(value: JsonValue | undefined): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function flattenSchemaForVirtualization(
+  schema: JsonObject,
+  expandedPaths: Set<string>,
+  searchQuery?: string
+): FlattenedSchemaRow[] {
+  const shouldExpand = (path: string, obj: JsonObject): boolean => {
+    if (searchQuery && JSON.stringify(obj).includes(searchQuery)) return true;
+    return expandedPaths.has(path);
+  };
+  const rows: FlattenedSchemaRow[] = [];
+
+  function walk(obj: JsonObject, path: string, depth: number) {
+    if (obj.properties && isPlainObject(obj.properties)) {
+      for (const [key, val] of Object.entries(obj.properties)) {
+        const currentPath = path ? `${path}.${key}` : key;
+        const node = val as JsonObject;
+        rows.push({
+          depth,
+          key,
+          path: currentPath,
+          type: node.type || "any"
+        });
+
+        if (node.type === "object" && shouldExpand(currentPath, node)) {
+          walk(node, currentPath, depth + 1);
+        }
+      }
+    }
+  }
+
+  walk(schema, "", 0);
+  return rows;
 }

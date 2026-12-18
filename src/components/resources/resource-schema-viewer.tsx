@@ -1,7 +1,8 @@
 "use client";
 
-import { CheckCircle2, Clipboard, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { CheckCircle2, ChevronDown, ChevronRight, Clipboard, TriangleAlert } from "lucide-react";
+import { useState, useMemo } from "react";
+import { SCHEMA_VIRTUALIZATION_THRESHOLD, flattenSchemaForVirtualization } from "./schema-utils";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -86,6 +87,23 @@ function SchemaPanel({
   onCopy: () => void;
   schema: JsonObject;
 }) {
+  const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set());
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const isLarge = useMemo(() => {
+    if (!schema.properties || typeof schema.properties !== "object") return false;
+    return Object.keys(schema.properties).length > SCHEMA_VIRTUALIZATION_THRESHOLD;
+  }, [schema]);
+
+  const flattened = useMemo(() => flattenSchemaForVirtualization(schema, expandedPaths, searchQuery), [schema, expandedPaths, searchQuery]);
+
+  function togglePath(path: string) {
+    const next = new Set(expandedPaths);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    setExpandedPaths(next);
+  }
+
   return (
     <section className="rounded-md border border-slate-200 bg-slate-950 text-white">
       <div className="flex items-center justify-between gap-3 border-b border-slate-700 px-4 py-3">
@@ -101,12 +119,54 @@ function SchemaPanel({
           {copied ? "Copied" : "Copy example"}
         </Button>
       </div>
+      {isLarge ? (
+        <div className="max-h-96 overflow-y-auto p-4">
+          <input
+            className="mb-2 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white"
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search fields..."
+            type="search"
+            value={searchQuery}
+          />
+          <div role="tree">
+            {flattened.map((row) => (
+              <div
+                aria-level={row.depth + 1}
+                className="flex items-center gap-1 font-mono text-xs"
+                key={row.path}
+                role="treeitem"
+                style={{ paddingLeft: `${row.depth * 16}px` }}
+              >
+                {row.type === "object" ? (
+                  <button
+                    aria-expanded={expandedPaths.has(row.path)}
+                    className="p-0.5"
+                    onClick={() => togglePath(row.path)}
+                    type="button"
+                  >
+                    {expandedPaths.has(row.path) ? (
+                      <ChevronDown className="h-3 w-3" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3" />
+                    )}
+                  </button>
+                ) : (
+                  <span className="w-4" />
+                )}
+                <span className="text-teal-400">{row.key}</span>
+                <span className="text-slate-500">: {row.type}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
       <div className="grid gap-0 lg:grid-cols-2">
         <pre className="max-h-96 overflow-auto border-b border-slate-800 p-4 text-xs leading-5 lg:border-b-0 lg:border-r">
           {prettyJson(schema)}
         </pre>
         <pre className="max-h-96 overflow-auto p-4 text-xs leading-5">{prettyJson(example)}</pre>
       </div>
+      )}
     </section>
   );
 }

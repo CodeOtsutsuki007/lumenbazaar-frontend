@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Eye, Pencil, RotateCcw } from "lucide-react";
+import { Ban, Copy, Eye, Pencil, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -223,7 +223,7 @@ export function SellerResourceList({ sellerId = "seller_atlas_weather" }: { sell
                   <tbody className="divide-y divide-slate-200">
                     {resources.map((resource) => (
                       <ResourceRow
-                        disabled={disabledIds.has(resource.id)}
+                        duplicateHref={`/seller/new-resource?duplicateId=${resource.id}`}
                         editable={demo && canMutate}
                         key={resource.id}
                         onDisable={() => openDialog("disable", resource)}
@@ -340,6 +340,7 @@ export function SellerResourceList({ sellerId = "seller_atlas_weather" }: { sell
 }
 
 function ResourceRow({
+  duplicateHref,
   editable,
   onDisable,
   onRestore,
@@ -347,6 +348,7 @@ function ResourceRow({
   resource,
   restoreBlocked
 }: {
+  duplicateHref: string;
   editable: boolean;
   onDisable: () => void;
   onRestore: () => void;
@@ -391,7 +393,16 @@ function ResourceRow({
             <Eye aria-hidden="true" className="h-4 w-4" />
           </Link>
           {editable ? (
+            <>
             <Link
+                aria-label={`Duplicate ${resource.name}`}
+                className="inline-flex min-h-9 items-center justify-center rounded-md border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-50"
+                href={duplicateHref}
+                title="Duplicate resource"
+              >
+                <Copy aria-hidden="true" className="h-4 w-4" />
+              </Link>
+              <Link
               aria-label={`Edit ${resource.name}`}
               className="inline-flex min-h-9 items-center justify-center rounded-md border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-50"
               href={`/seller/new-resource?resourceId=${resource.id}`}
@@ -399,6 +410,7 @@ function ResourceRow({
             >
               <Pencil aria-hidden="true" className="h-4 w-4" />
             </Link>
+            </>
           ) : null}
           {editable &&
             (inactive ? (
