@@ -1,7 +1,7 @@
 import { demoReceipts, demoResources, demoSellers, findDemoSeller } from "@/fixtures/lumenbazaar";
 import { sumDecimalAmounts } from "@/lib/amount-formatter";
 import type { NetworkId } from "@/config/networks";
-import type { Receipt, Resource, Seller } from "@/services/api/schemas";
+import type { EndpointTlsCertificate, Receipt, Resource, Seller } from "@/services/api/schemas";
 import type { RuntimeEnvironment } from "@/config/runtime";
 import { paymentActivityStatus, type PaymentActivity } from "@/services/payments";
 import { currentRuntimeMode, requireDemoMode } from "@/services/runtime-mode";
@@ -55,6 +55,16 @@ export function loadSellerDashboard(
     seller,
     verificationStatus: seller.domainVerifiedAt === null ? "unverified" : "verified",
     certificateInfo
+  };
+}
+
+export function loadSellerEndpointTlsHealth(_sellerId?: string): EndpointTlsCertificate {
+  return {
+    checkedAt: new Date().toISOString(),
+    hostnameMatch: true,
+    issuerSummary: "Let's Encrypt Authority X3",
+    status: "valid",
+    validTo: new Date(Date.now() + 90 * 86400 * 1000).toISOString()
   };
 }
 

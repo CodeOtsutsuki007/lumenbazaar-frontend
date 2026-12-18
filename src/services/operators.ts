@@ -16,73 +16,6 @@ import {
 } from "@/fixtures/lumenbazaar";
 import { currentRuntimeMode } from "@/services/runtime-mode";
 
-export type OperatorHealthStatus = "operational" | "degraded" | "down" | "unknown";
-
-export type NetworkProbeStatus = "operational" | "degraded" | "unavailable" | "unknown";
-
-export type NetworkProbeCheck = {
-  checkedAt: string | null;
-  detail: string;
-  status: NetworkProbeStatus;
-};
-
-export type NetworkStatusProbe = {
-  backend: NetworkProbeCheck;
-  checkedAt: string;
-  stellar: NetworkProbeCheck;
-};
-
-export type NetworkStatusLevel =
-  | "operational"
-  | "offline"
-  | "degraded"
-  | "unverifiable"
-  | "checking";
-
-export type NetworkStatusAssessment = {
-  backend: NetworkProbeCheck;
-  browser: {
-    observedAt: string;
-    status: "online" | "offline";
-  };
-  level: NetworkStatusLevel;
-  stellar: NetworkProbeCheck;
-};
-
-export type OperatorHealthRow = {
-  checkedAt: string;
-  detail: string;
-  name: "API" | "Worker" | "Search" | "Redis" | "Postgres" | "RPC" | "Horizon";
-  status: OperatorHealthStatus;
-};
-
-export type OperatorSnapshot = {
-  checkedAt: string;
-  conformance: ConformanceRun | null;
-  healthRows: OperatorHealthRow[];
-  metrics: {
-    queueDepth: Record<string, number | null>;
-    settlementLatencyP95Ms: number | null;
-    settlementSuccessRate: number | null;
-  };
-  networks: NetworksResponse["networks"];
-  source: "api" | "demo" | "partial" | "unavailable";
-  supported: SupportedPaymentSchemes;
-  version: Version | null;
-  warnings: string[];
-};
-
-type OperatorClient = Pick<
-  LumenBazaarApiClient,
-  | "getHealth"
-  | "getLatestConformanceRun"
-  | "getNetworks"
-  | "getReadiness"
-  | "getSupported"
-  | "getVersion"
->;
-
-type NetworkProbeClient = Pick<LumenBazaarApiClient, "getHealth" | "getReadiness">;
 
 export async function loadOperatorSnapshot(
   client: OperatorClient = apiClient,
@@ -156,6 +89,156 @@ export async function loadOperatorSnapshot(
     warnings: [...unavailable, "metrics"]
   };
 }
+export type OperatorHealthStatus = "operational" | "degraded" | "down" | "unknown";
+
+export type NetworkProbeStatus = "operational" | "degraded" | "unavailable" | "unknown";
+
+export type NetworkProbeCheck = {
+  checkedAt: string | null;
+  detail: string;
+  status: NetworkProbeStatus;
+};
+
+export type NetworkStatusProbe = {
+  backend: NetworkProbeCheck;
+  checkedAt: string;
+  stellar: NetworkProbeCheck;
+};
+
+export type NetworkStatusLevel =
+  | "operational"
+  | "offline"
+  | "degraded"
+  | "unverifiable"
+  | "checking";
+
+export type NetworkStatusAssessment = {
+  backend: NetworkProbeCheck;
+  browser: {
+    observedAt: string;
+    status: "online" | "offline";
+  };
+  level: NetworkStatusLevel;
+  stellar: NetworkProbeCheck;
+};
+
+export type OperatorHealthRow = {
+  checkedAt: string;
+  detail: string;
+  name: "API" | "Worker" | "Search" | "Redis" | "Postgres" | "RPC" | "Horizon";
+  status: OperatorHealthStatus;
+};
+
+export type OperatorSnapshot = {
+  checkedAt: string;
+  conformance: ConformanceRun | null;
+  healthRows: OperatorHealthRow[];
+  metrics: {
+    queueDepth: Record<string, number | null>;
+    settlementLatencyP95Ms: number | null;
+    settlementSuccessRate: number | null;
+  };
+  networks: NetworksResponse["networks"];
+  source: "api" | "demo" | "partial" | "unavailable";
+  supported: SupportedPaymentSchemes;
+  version: Version | null;
+  warnings: string[];
+};
+
+type OperatorClient = Pick<
+  LumenBazaarApiClient,
+  |"getCapabilities"
+  | "getHealth"
+  | "getLatestConformanceRun"
+  | "getNetworks"
+  | "getReadiness"
+  | "getSupported"
+  | "getVersion"
+>;
+
+type NetworkProbeClient = Pick<LumenBazaarApiClient, "getHealth" | "getReadiness">;
+
+export async function loadOperatorSnapshot(
+  client: OperatorClient = apiClient,
+  mode: RuntimeEnvironment = currentRuntimeMode()
+): Promise<OperatorSnapshot & { capabilities?: import("@/services/api/schemas").CapabilityDocument | null }> {
+  if (isDemoMode(mode)) {
+    const checkedAt = new Date().toISOString();
+    return {
+      checkedAt,
+      capabilities: {
+        catalog: [{ name: "demo-catalog", enabled: true, version: "1.0.0" }],
+        mcp: [{ name: "demo-mcp", enabled: true, version: "1.0.0" }],
+        operator: [{ name: "demo-operator", enabled: true, version: "1.0.0" }],
+        payment: [{ name: "demo-payment", enabled: true, version: "1.0.0" }],
+        checkedAt,
+        sourceFreshness: "realtime"
+      },
+      conformance: demoConformanceRun,
+      healthRows: demoOperatorHealthRows(),
+      metrics: demoOperatorMetrics,
+      networks: demoNetworks(),
+      source: "demo",
+      supported: demoSupportedPaymentSchemes,
+      version: {
+        commit: "demo-build",
+        environment: "demo",
+        service: "lumenbazaar-backend",
+        version: "0.1.0"
+      },
+      warnings: []
+    };
+  }
+
+  const checkedAt = new Date().toISOString();
+  const [health, readiness, networksResponse, supported, conformance, version, capabilities] =
+    await Promise.allSettled([
+      client.getHealth(),
+      client.getReadiness(),
+      client.getNetworks(),
+      client.getSupported(),
+      client.getLatestConformanceRun(),
+      client.getVersion(),
+      client.getCapabilities()
+    ]);
+  const networks = networksResponse.status === "fulfilled" ? networksResponse.value.networks : [];
+  const results = {
+    health,
+    readiness,
+    networks: networksResponse,
+    supported,
+    conformance,
+    version
+  };
+  const unavailable = Object.entries(results)
+    .filter(([, result]) => result.status === "rejected")
+    .map(([name]) => name);
+  const successful = Object.keys(results).length - unavailable.length;
+
+  return {
+    checkedAt,
+    capabilities: capabilities.status === "fulfilled" ? capabilities.value : null,
+    conformance: conformance.status === "fulfilled" ? conformance.value : null,
+    healthRows: liveHealthRows(
+      health.status === "fulfilled" ? health.value : undefined,
+      readiness.status === "fulfilled" ? readiness.value : undefined,
+      { networks },
+      checkedAt
+    ),
+    metrics: {
+      queueDepth: { "settlement-confirmation": null },
+      settlementLatencyP95Ms: null,
+      settlementSuccessRate: null
+    },
+    networks,
+    source: successful === 0 ? "unavailable" : unavailable.length === 0 ? "api" : "partial",
+    supported:
+      supported.status === "fulfilled"
+        ? supported.value
+        : { extensions: [], kinds: [], signers: {} },
+    version: version.status === "fulfilled" ? version.value : null,
+    warnings: [...unavailable, "metrics"]
+  };
 
 /**
  * Read-only connectivity probe for the global status banner.

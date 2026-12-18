@@ -38,19 +38,20 @@ export const queryKeys = {
   dashboard: ["dashboard"] as const,
   settlementTrends: ["settlement-trends"] as const,
   health: ["health"] as const,
-  networks: ["networks"] as const,
+  networks: (networkId: string) => ["networks", networkId] as const,
   networkStatus: ["network-status"] as const,
   operators: ["operators"] as const,
-  resources: (filters: Record<string, unknown>) => ["resources", filters] as const,
-  search: (filters: Record<string, unknown>) => ["search", filters] as const,
+  resources: (filters: Record<string, unknown>, networkId?: string) => ["resources", networkId, filters] as const,
+  search: (filters: Record<string, unknown>, networkId?: string) => ["search", networkId, filters] as const,
   sellers: ["sellers"] as const,
   supported: ["supported"] as const,
   // Cursor-paginated queries
   transactions: (
     filters: Record<string, unknown>,
+    networkId: string,
     cursor?: string,
     direction?: "forward" | "backward"
-  ) => ["transactions", filters, cursor, direction] as const,
-  sellerPayments: (sellerId: string, cursor?: string, direction?: "forward" | "backward") =>
-    ["sellerPayments", sellerId, cursor, direction] as const
+  ) => ["transactions", networkId, filters, cursor, direction] as const,
+  sellerPayments: (sellerId: string, networkId: string, cursor?: string, direction?: "forward" | "backward") =>
+    ["sellerPayments", networkId, sellerId, cursor, direction] as const
 };

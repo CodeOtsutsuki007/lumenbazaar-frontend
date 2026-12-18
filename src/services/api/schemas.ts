@@ -100,6 +100,26 @@ export const versionSchema = z.object({
 
 export type Version = z.infer<typeof versionSchema>;
 
+export const capabilitySchema = z.object({
+  enabled: z.boolean(),
+  name: z.string(),
+  version: z.string().optional()
+});
+
+export type Capability = z.infer<typeof capabilitySchema>;
+
+export const capabilityDocumentSchema = z.object({
+  catalog: z.array(capabilitySchema).default([]),
+  checkedAt: z.string().optional(),
+  mcp: z.array(capabilitySchema).default([]),
+  operator: z.array(capabilitySchema).default([]),
+  payment: z.array(capabilitySchema).default([]),
+  sourceFreshness: z.string().optional(),
+  version: versionSchema.optional()
+});
+
+export type CapabilityDocument = z.infer<typeof capabilityDocumentSchema>;
+
 export const readinessCheckSchema = z.object({
   detail: z.string().optional(),
   status: z.enum(["ready", "unavailable", "not_required"])
@@ -269,6 +289,36 @@ export const resourceAvailabilitySchema = z.object({
 });
 
 export type ResourceAvailability = z.infer<typeof resourceAvailabilitySchema>;
+
+export const probeOutcomeSchema = z.object({
+  latencyMs: z.number().int().nonnegative().optional(),
+  message: z.string().optional(),
+  probeAt: z.string(),
+  status: z.enum(["healthy", "degraded", "unavailable"])
+});
+
+export type ProbeOutcome = z.infer<typeof probeOutcomeSchema>;
+
+export const availabilityIntervalSchema = z.object({
+  endAt: z.string(),
+  sampleCount: z.number().int().nonnegative().optional(),
+  startAt: z.string(),
+  status: z.enum(["healthy", "degraded", "unavailable", "unknown"])
+});
+
+export type AvailabilityInterval = z.infer<typeof availabilityIntervalSchema>;
+
+export const resourceAvailabilityHistorySchema = z.object({
+  intervals: z.array(availabilityIntervalSchema),
+  probes: z.array(probeOutcomeSchema),
+  samplingIntervalSeconds: z.number().int().positive(),
+  timeRange: z.object({
+    endAt: z.string(),
+    startAt: z.string()
+  })
+});
+
+export type ResourceAvailabilityHistory = z.infer<typeof resourceAvailabilityHistorySchema>;
 
 export const resourceSchema = z.object({
   amount: z.string(),
@@ -632,3 +682,23 @@ export const resourceValidationResultSchema = z
   }));
 
 export type ResourceValidationResult = z.infer<typeof resourceValidationResultSchema>;
+
+export const endpointTlsStatusSchema = z.enum([
+  "valid",
+  "expired",
+  "hostname_mismatch",
+  "untrusted",
+  "unknown"
+]);
+
+export type EndpointTlsStatus = z.infer<typeof endpointTlsStatusSchema>;
+
+export const endpointTlsCertificateSchema = z.object({
+  checkedAt: z.string(),
+  hostnameMatch: z.boolean(),
+  issuerSummary: z.string(),
+  status: endpointTlsStatusSchema,
+  validTo: z.string().nullable()
+});
+
+export type EndpointTlsCertificate = z.infer<typeof endpointTlsCertificateSchema>;

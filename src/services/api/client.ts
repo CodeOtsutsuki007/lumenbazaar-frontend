@@ -217,6 +217,13 @@ export class LumenBazaarApiClient {
     });
   }
 
+  getCapabilities() {
+    return this.request("/v1/capabilities", {
+      requiresCompatibility: false,
+      schema: capabilityDocumentSchema
+    });
+  }
+
   listConformanceRuns(
     query: {
       limit?: number;
