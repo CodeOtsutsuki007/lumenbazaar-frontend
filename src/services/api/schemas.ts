@@ -683,6 +683,70 @@ export const resourceValidationResultSchema = z
 
 export type ResourceValidationResult = z.infer<typeof resourceValidationResultSchema>;
 
+const webhookRecordIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
+const webhookLabelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .refine(
+    (value) =>
+      !/https?:\/\//i.test(value) &&
+      !/\b(bearer|secret|signature|token|webhook[-_ ]?key)\b/i.test(value) &&
+      !/\b(?:whsec|sk|rk|pk|sig|key|token)[_-][A-Za-z0-9_-]{8,}\b/i.test(value) &&
+      !/(?:[A-F0-9]{32,}|[A-Za-z0-9+/_-]{40,}={0,2})/i.test(value)
+  );
+
+export const sellerWebhookEndpointSchema = z.object({
+  id: webhookRecordIdSchema,
+  label: webhookLabelSchema,
+  verificationStatus: z.enum(["verified", "unverified", "pending", "failed", "unknown"])
+});
+
+const webhookResponseClassSchema = z
+  .union([
+    z.number().int().min(100).max(599),
+    z.enum(["1xx", "2xx", "3xx", "4xx", "5xx", "unknown"])
+  ])
+  .transform((value) =>
+    typeof value === "number"
+      ? (`${Math.floor(value / 100)}xx` as "1xx" | "2xx" | "3xx" | "4xx" | "5xx")
+      : value
+  );
+
+export const sellerWebhookDeliverySchema = z.object({
+  createdAt: z.string().datetime({ offset: true }),
+  endpointId: webhookRecordIdSchema,
+  eventType: z
+    .string()
+    .min(1)
+    .max(100)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/),
+  id: webhookRecordIdSchema,
+  responseClass: webhookResponseClassSchema.nullable(),
+  retryCount: z.number().int().min(0).max(1000),
+  status: z
+    .string()
+    .trim()
+    .min(1)
+    .max(32)
+    .regex(/^[A-Za-z_-]+$/)
+});
+
+/**
+ * Allowlisted webhook response shape. Zod strips additional keys by default,
+ * so signatures, endpoint URLs, secrets, and response bodies never reach UI code.
+ */
+export const sellerWebhookHealthSchema = z.object({
+  deliveries: z.array(sellerWebhookDeliverySchema).max(500),
+  endpoints: z.array(sellerWebhookEndpointSchema).max(100),
+  sellerId: z.string().min(1).max(128)
+});
+
+export type SellerWebhookEndpoint = z.infer<typeof sellerWebhookEndpointSchema>;
+export type SellerWebhookDelivery = z.infer<typeof sellerWebhookDeliverySchema>;
+export type SellerWebhookHealth = z.infer<typeof sellerWebhookHealthSchema>;
+
 export const endpointTlsStatusSchema = z.enum([
   "valid",
   "expired",

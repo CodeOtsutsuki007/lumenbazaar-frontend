@@ -1,7 +1,123 @@
 import { describe, expect, it } from "vitest";
 
 import type { PaymentActivity } from "./payments";
-import { loadSellerDashboard, summarizeSellerEarnings } from "./seller-dashboard";
+import {
+  loadSellerDashboard,
+  loadSellerWebhookHealth,
+  summarizeSellerEarnings
+} from "./seller-dashboard";
+
+describe("seller webhook health", () => {
+  const responsePayload = {
+    sellerId: "seller_active",
+    endpoints: [
+      {
+        id: "endpoint_main",
+        label: "Order notifications",
+        verificationStatus: "verified",
+        signingSecret: "SYNTHETIC_SECRET_MUST_NOT_ESCAPE",
+        url: "https://hooks.example.test/path?token=PRIVATE"
+      }
+    ],
+    deliveries: [
+      {
+        id: "delivery_ok",
+        endpointId: "endpoint_main",
+        eventType: "order.created",
+        status: "succeeded",
+        createdAt: "2026-12-18T10:00:00.000Z",
+        responseClass: 204,
+        retryCount: 0,
+        signature: "SYNTHETIC_SIGNATURE_MUST_NOT_ESCAPE",
+        responseBody: "SYNTHETIC_BODY_MUST_NOT_ESCAPE"
+      },
+      {
+        id: "orphan_delivery",
+        endpointId: "not_an_active_endpoint",
+        eventType: "order.created",
+        status: "pending",
+        createdAt: "2026-12-18T10:01:00.000Z",
+        responseClass: null,
+        retryCount: 2
+      }
+    ]
+  };
+
+  it("returns allowlisted active-seller records and drops secret, body, and orphan fields", async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify(responsePayload), { status: 200 })
+    );
+    const result = await loadSellerWebhookHealth("seller_active", {
+      baseUrl: "https://api.example.test/",
+      fetchImpl,
+      mode: "local"
+    });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.example.test/v1/sellers/seller_active/webhooks",
+      expect.objectContaining({ credentials: "include", cache: "no-store" })
+    );
+    expect(result.status).toBe("available");
+    if (result.status !== "available") throw new Error("Expected available webhook data");
+    expect(result.data).toEqual({
+      sellerId: "seller_active",
+      endpoints: [
+        { id: "endpoint_main", label: "Order notifications", verificationStatus: "verified" }
+      ],
+      deliveries: [
+        {
+          id: "delivery_ok",
+          endpointId: "endpoint_main",
+          eventType: "order.created",
+          status: "succeeded",
+          createdAt: "2026-12-18T10:00:00.000Z",
+          responseClass: "2xx",
+          retryCount: 0
+        }
+      ]
+    });
+    expect(JSON.stringify(result)).not.toMatch(/SYNTHETIC_(?:SECRET|SIGNATURE|BODY)|PRIVATE/);
+  });
+
+  it("fails closed when the backend returns another seller's records", async () => {
+    const result = await loadSellerWebhookHealth("seller_active", {
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ ...responsePayload, sellerId: "seller_other" }), {
+          status: 200
+        }),
+      mode: "local"
+    });
+    expect(result).toEqual({ status: "unavailable" });
+  });
+
+  it("does not call the API or show fixture records in demo mode", async () => {
+    const fetchImpl = vi.fn();
+    expect(await loadSellerWebhookHealth("seller_active", { fetchImpl, mode: "demo" })).toEqual({
+      status: "unavailable"
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("returns unavailable when endpoint data is missing or malformed", async () => {
+    for (const fetchImpl of [
+      async () => new Response("{}", { status: 404 }),
+      async () => new Response("not-json", { status: 200 }),
+      async () =>
+        new Response(
+          JSON.stringify({
+            sellerId: "seller_active",
+            endpoints: [],
+            deliveries: [{ status: "failed" }]
+          }),
+          { status: 200 }
+        )
+    ]) {
+      expect(await loadSellerWebhookHealth("seller_active", { fetchImpl, mode: "local" })).toEqual({
+        status: "unavailable"
+      });
+    }
+  });
+});
 
 describe("seller dashboard", () => {
   it("summarizes seller identity, resources, and recent payments", () => {
