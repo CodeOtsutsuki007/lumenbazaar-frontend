@@ -29,6 +29,8 @@ export type PaymentActivity = {
   settlement?: DemoSettlement;
 };
 
+export type PaymentAnnouncementType = "polite" | "assertive";
+
 export type PaymentActivityFilters = {
   asset?: string;
   assets?: string[];
@@ -312,6 +314,36 @@ export function formatPaymentAmount(amount: string, assetCode: string) {
 
   return `${amount} ${assetCode}`;
 }
+
+/**
+ * Deduplicates and formats payment lifecycle messages for live region announcements.
+ */
+export class PaymentAnnouncementManager {
+  private lastPoliteMessage = "";
+  private lastAssertiveMessage = "";
+
+  public announce(message: string, type: PaymentAnnouncementType = "polite"): string | null {
+    const trimmed = message.trim();
+    if (!trimmed) return null;
+
+    if (type === "assertive") {
+      if (trimmed === this.lastAssertiveMessage) return null;
+      this.lastAssertiveMessage = trimmed;
+      return trimmed;
+    }
+
+    if (trimmed === this.lastPoliteMessage) return null;
+    this.lastPoliteMessage = trimmed;
+    return trimmed;
+  }
+
+  public reset() {
+    this.lastPoliteMessage = "";
+    this.lastAssertiveMessage = "";
+  }
+}
+
+export const paymentAnnouncementManager = new PaymentAnnouncementManager();
 
 export function shortHash(value: string | null | undefined) {
   if (value === undefined || value === null || value.length <= 16) {
