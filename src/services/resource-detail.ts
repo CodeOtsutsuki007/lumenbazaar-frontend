@@ -1,5 +1,5 @@
 import { apiClient, type ApiClientError, type LumenBazaarApiClient } from "@/services/api/client";
-import type { Receipt, Resource, ResourcePaymentSummary, Seller } from "@/services/api/schemas";
+import type { Receipt, Resource, ResourceAvailabilityHistory, ResourcePaymentSummary, Seller } from "@/services/api/schemas";
 import { isDemoMode, type RuntimeEnvironment } from "@/config/runtime";
 
 import { demoReceipts, findDemoResource, findDemoSeller } from "@/fixtures/lumenbazaar";
@@ -8,6 +8,7 @@ import { loadSavedResourceSnapshot, saveSavedResourceSnapshot, type SavedResourc
 import { resourceHealth } from "./resource-health";
 
 export type ResourceDetailSnapshot = {
+  availabilityHistory?: ResourceAvailabilityHistory;
   receipts: Receipt[];
   requirement: ResourcePaymentSummary;
   resource: Resource;
@@ -30,7 +31,7 @@ export type ResourceDetailError =
   | { code: "INVALID_RESPONSE"; message: string; requestId?: string }
   | { code: "UNKNOWN_ERROR"; message: string; requestId?: string };
 
-type ResourceDetailClient = Pick<LumenBazaarApiClient, "getResource">;
+type ResourceDetailClient = Pick<LumenBazaarApiClient, "getResource" | "getResourceAvailabilityHistory">;
 
 /**
  * Loads resource detail from the configured backend.
@@ -94,6 +95,7 @@ export async function loadResourceDetail(
     }
 
     return {
+      availabilityHistory: buildDemoAvailabilityHistory(resourceId),
       receipts: demoReceipts.filter((receipt) => receipt.resourceId === resourceId),
       requirement: buildPaymentRequirement(resource),
       resource,
@@ -104,7 +106,10 @@ export async function loadResourceDetail(
   }
 
   try {
-    const resource = await client.getResource(resourceId);
+    const [resource, availabilityHistory] = await Promise.all([
+      client.getResource(resourceId),
+      client.getResourceAvailabilityHistory?.(resourceId).catch(() => undefined) ?? Promise.resolve(undefined)
+    ]);
 
     const currentSnap: SavedResourceSnapshot = {
       price: resource.amount,
@@ -138,6 +143,7 @@ export async function loadResourceDetail(
     }
 
     return {
+      availabilityHistory,
       receipts: [],
       requirement: buildPaymentRequirement(resource),
       resource,
@@ -225,5 +231,54 @@ export function buildPaymentRequirement(resource: Resource): ResourcePaymentSumm
     network: resource.network,
     payTo: resource.payTo,
     resourceId: resource.id
+  };
+}
+
+function buildDemoAvailabilityHistory(resourceId: string): ResourceAvailabilityHistory {
+  const now = Date.now();
+  const hour = 3600 * 1000;
+  const startAt = new Date(now - 24 * hour).toISOString();
+  const endAt = new Date(now).toISOString();
+
+  return {
+    timeRange: {
+      startAt,
+      endAt
+    },
+    samplingIntervalSeconds: 300,
+    intervals: [
+      {
+        startAt,
+        endAt: new Date(now - 12 * hour).toISOString(),
+        status: "healthy",
+        sampleCount: 144
+      },
+      {
+        startAt: new Date(now - 12 * hour).toISOString(),
+        endAt: new Date(now - 10 * hour).toISOString(),
+        status: "unknown",
+        sampleCount: 24
+      },
+      {
+        startAt: new Date(now - 10 * hour).toISOString(),
+        endAt,
+        status: "healthy",
+        sampleCount: 120
+      }
+    ],
+    probes: [
+      {
+        probeAt: new Date(now - 300 * 1000).toISOString(),
+        status: "healthy",
+        latencyMs: 142,
+        message: "OK"
+      },
+      {
+        probeAt: new Date(now - 3600 * 1000).toISOString(),
+        status: "healthy",
+        latencyMs: 128,
+        message: "OK"
+      }
+    ]
   };
 }
