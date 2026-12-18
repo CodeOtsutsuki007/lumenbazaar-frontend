@@ -43,6 +43,50 @@ export type PaymentActivityFilters = {
 };
 
 /**
+ * Active polling tracking and memory leak stability budget counters.
+ */
+const activePollingTimers = new Set<NodeJS.Timeout | number>();
+const activePollingListeners = new Set<() => void>();
+
+export function registerPollingTimer(timer: NodeJS.Timeout | number): () => void {
+  activePollingTimers.add(timer);
+  return () => {
+    activePollingTimers.delete(timer);
+    if (typeof timer === "number") {
+      clearTimeout(timer);
+    } else {
+      clearInterval(timer);
+    }
+  };
+}
+
+export function registerPollingListener(listener: () => void): () => void {
+  activePollingListeners.add(listener);
+  return () => {
+    activePollingListeners.delete(listener);
+  };
+}
+
+export function getActivePollingCount(): { timers: number; listeners: number } {
+  return {
+    timers: activePollingTimers.size,
+    listeners: activePollingListeners.size
+  };
+}
+
+export function resetPollingLeakTrackers(): void {
+  for (const timer of activePollingTimers) {
+    if (typeof timer === "number") {
+      clearTimeout(timer);
+    } else {
+      clearInterval(timer);
+    }
+  }
+  activePollingTimers.clear();
+  activePollingListeners.clear();
+}
+
+/**
  * Allowlisted fields for settlement evidence export.
  * Only these fields are included when exporting PaymentActivity records as JSON or CSV.
  * Fields not on this allowlist are explicitly dropped to prevent accidental data leakage.

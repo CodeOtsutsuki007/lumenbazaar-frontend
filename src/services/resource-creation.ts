@@ -285,6 +285,33 @@ export const RESOURCE_PUBLISH_PUBLIC_FIELDS = [
 /** Draft-only bookkeeping that is never submitted with a publish request. */
 export const RESOURCE_PUBLISH_OMITTED_FIELDS = ["createdAt", "updatedAt", "status"] as const;
 
+/**
+ * Creates a new local draft by duplicating an existing resource.
+ * Copies editable metadata, schema, pricing, and snippets while excluding identifiers,
+ * verification state, payment history, and publication status, and requiring a new slug or identifier.
+ */
+export function duplicateResourceToDraft(resource: Resource): ResourceDraft {
+  const now = new Date().toISOString();
+  return {
+    name: `${resource.name} (Copy)`,
+    description: resource.description,
+    type: resource.type,
+    url: resource.url,
+    routeTemplate: resource.routeTemplate,
+    network: resource.network,
+    assetCode: resource.assetCode,
+    assetIssuer: resource.assetIssuer,
+    amount: resource.amount,
+    payTo: resource.payTo,
+    inputSchema: resource.inputSchema ? JSON.parse(JSON.stringify(resource.inputSchema)) : undefined,
+    outputSchema: resource.outputSchema ? JSON.parse(JSON.stringify(resource.outputSchema)) : undefined,
+    extensions: resource.extensions ? JSON.parse(JSON.stringify(resource.extensions)) : undefined,
+    createdAt: now,
+    updatedAt: now,
+    status: "draft"
+  };
+}
+
 export function createEmptyDraft(): ResourceDraft {
   const now = new Date().toISOString();
   return {

@@ -45,6 +45,8 @@ type ResourceWizardProps = {
   onPublish?: (draft: ResourceDraft) => void;
   /** Enables editing of an existing resource version instead of creation. */
   resourceId?: string;
+  /** Enables duplicating an existing resource into a new draft. */
+  duplicateId?: string;
   sellerId: string;
 };
 
@@ -61,11 +63,11 @@ const EDIT_STEPS: Array<{ id: WizardStep; label: string; description: string }> 
   { id: "review", label: "Review changes", description: "Compare versions and publish" }
 ];
 
-export function ResourceWizard({ onCancel, onPublish, resourceId, sellerId }: ResourceWizardProps) {
+export function ResourceWizard({ onCancel, onPublish, resourceId, duplicateId, sellerId }: ResourceWizardProps) {
   const [draft, setDraft] = useState<ResourceDraft | null>(null);
   const [editBase, setEditBase] = useState<Resource | null>(null);
   const [editError, setEditError] = useState<Error | null>(null);
-  const [editLoading, setEditLoading] = useState(resourceId !== undefined);
+  const [editLoading, setEditLoading] = useState(resourceId !== undefined || duplicateId !== undefined);
   const [currentStep, setCurrentStep] = useState<WizardStep>("basic-info");
   const [isLoading, setIsLoading] = useState(false);
   const [unsavedChanges, setUnsavedChanges] = useState(false);
@@ -108,10 +110,36 @@ export function ResourceWizard({ onCancel, onPublish, resourceId, sellerId }: Re
     };
   }, [resourceId]);
 
+  // Load resource for duplication if duplicateId is provided.
+  useEffect(() => {
+    if (duplicateId === undefined) return;
+    let cancelled = false;
+
+    void loadResourceForEdit(duplicateId)
+      .then((snapshot) => {
+        if (cancelled) return;
+        const duplicatedDraft = duplicateResourceToDraft(snapshot.base);
+        setDraft(duplicatedDraft);
+        setBaseline(createEmptyDraft());
+        setEditLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setEditError(
+          error instanceof Error ? error : new Error("The resource could not be duplicated.")
+        );
+        setEditLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [duplicateId]);
+
   // Load a new-resource draft from storage on mount and surface an explicit
   // recovery prompt with its age and storage schema version.
   useEffect(() => {
-    if (resourceId !== undefined) return;
+    if (resourceId !== undefined || duplicateId !== undefined) return;
     const stored = loadDraftRecoveryFromStorage();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDraft(stored?.draft ?? createEmptyDraft());
@@ -119,7 +147,7 @@ export function ResourceWizard({ onCancel, onPublish, resourceId, sellerId }: Re
     setRecovery(
       stored === null ? null : { savedAt: stored.savedAt, schemaVersion: stored.schemaVersion }
     );
-  }, [resourceId]);
+  }, [resourceId, duplicateId]);
 
   // Auto-save the draft to the matching storage scope whenever it changes.
   useEffect(() => {

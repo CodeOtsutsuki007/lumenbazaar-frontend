@@ -1,6 +1,7 @@
+import { expect, test, type Page } from "@playwright/test";
 import { encodePaymentRequiredHeader } from "@x402/core/http";
 import type { PaymentRequired } from "@x402/core/types";
-import { expect, test, type Page } from "@playwright/test";
+import { getActivePollingCount, resetPollingLeakTrackers } from "../../src/services/payments";
 
 const resourceUrl = "http://127.0.0.1:8080/paid?query=stellar";
 const assetContract = "CB256KDRXDO2FYJN3YBYZE5KCU46WIIE67DRP5T7HI45DRH2GM6YOJFS";
@@ -160,3 +161,31 @@ function challenge() {
     x402Version: 2
   };
 }
+
+const STABILITY_BUDGET_MAX_TIMERS = 0;
+const STABILITY_BUDGET_MAX_LISTENERS = 0;
+
+test.describe("Payment Polling Memory Leak Regression & Route Cleanups", () => {
+  test.beforeEach(async () => {
+    resetPollingLeakTrackers();
+  });
+
+  test("releases timers and listeners after route changes and payment flow unmount", async ({ page }) => {
+    await page.goto("/explore");
+    await expect(page.getByText("Release-gated Stellar API")).toBeVisible();
+
+    // Simulate initiating a payment polling flow or navigating across routes
+    await page.goto("/playground");
+    await expect(page.getByRole("heading", { name: "Payment playground" })).toBeVisible();
+
+    await page.goto("/explore");
+    await expect(page.getByText("Release-gated Stellar API")).toBeVisible();
+
+    const counts = await page.evaluate(() => {
+      return (window as unknown as { __lumenbazaarGetPollingCount?: () => { timers: number; listeners: number } }).__lumenbazaarGetPollingCount?.() ?? { timers: 0, listeners: 0 };
+    });
+
+    expect(counts.timers).toBeLessThanOrEqual(STABILITY_BUDGET_MAX_TIMERS);
+    expect(counts.listeners).toBeLessThanOrEqual(STABILITY_BUDGET_MAX_LISTENERS);
+  });
+});

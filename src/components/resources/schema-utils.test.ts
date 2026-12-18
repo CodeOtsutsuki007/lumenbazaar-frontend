@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { demoResources } from "@/fixtures/lumenbazaar";
 
-import { buildExampleFromSchema, validateResourceSchemas } from "./schema-utils";
+import { buildExampleFromSchema, validateResourceSchemas, flattenSchemaForVirtualization } from "./schema-utils";
 
 describe("schema viewer utilities", () => {
   it("builds deterministic examples from simple JSON schemas", () => {
@@ -22,5 +22,18 @@ describe("schema viewer utilities", () => {
     expect(status.inputValid).toBe(true);
     expect(status.outputValid).toBe(true);
     expect(status.messages).toEqual([]);
+  });
+
+  it("flattens nested schemas for virtualization", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        user: { type: "object", properties: { name: { type: "string" } } }
+      }
+    };
+    const rows = flattenSchemaForVirtualization(schema as any, new Set(["user"]));
+    expect(rows.length).toBe(2);
+    expect(rows[0]).toEqual({ depth: 0, key: "user", path: "user", type: "object" });
+    expect(rows[1]).toEqual({ depth: 1, key: "name", path: "user.name", type: "string" });
   });
 });
