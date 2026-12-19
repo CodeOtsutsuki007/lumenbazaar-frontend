@@ -1,8 +1,15 @@
 import { demoReceipts, demoResources, demoSellers, findDemoSeller } from "@/fixtures/lumenbazaar";
 import { sumDecimalAmounts } from "@/lib/amount-formatter";
 import type { NetworkId } from "@/config/networks";
-import type { EndpointTlsCertificate, Receipt, Resource, Seller } from "@/services/api/schemas";
-import type { RuntimeEnvironment } from "@/config/runtime";
+import {
+  sellerWebhookHealthSchema,
+  type EndpointTlsCertificate,
+  type Receipt,
+  type Resource,
+  type Seller,
+  type SellerWebhookHealth
+} from "@/services/api/schemas";
+import { loadRuntimeConfig, type RuntimeEnvironment } from "@/config/runtime";
 import { paymentActivityStatus, type PaymentActivity } from "@/services/payments";
 import { currentRuntimeMode, requireDemoMode } from "@/services/runtime-mode";
 
@@ -65,6 +72,67 @@ export function loadSellerEndpointTlsHealth(_sellerId?: string): EndpointTlsCert
     issuerSummary: "Let's Encrypt Authority X3",
     status: "valid",
     validTo: new Date(Date.now() + 90 * 86400 * 1000).toISOString()
+  };
+}
+
+export type SellerWebhookHealthResult =
+  | { status: "available"; data: SellerWebhookHealth }
+  | { status: "unavailable" };
+
+/**
+ * Loads only the allowlisted, seller-scoped webhook fields. The service never
+ * reads an error body, and unrecognized fields are discarded by the schema.
+ */
+export async function loadSellerWebhookHealth(
+  sellerId: string,
+  {
+    baseUrl = loadRuntimeConfig().apiBaseUrl,
+    fetchImpl = (input, init) => fetch(input, init),
+    mode = currentRuntimeMode()
+  }: {
+    baseUrl?: string;
+    fetchImpl?: typeof fetch;
+    mode?: RuntimeEnvironment;
+  } = {}
+): Promise<SellerWebhookHealthResult> {
+  if (!sellerId.trim() || mode === "demo") return { status: "unavailable" };
+
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl.replace(/\/$/, "")}/v1/sellers/${encodeURIComponent(sellerId)}/webhooks`,
+      {
+        cache: "no-store",
+        credentials: "include",
+        headers: { Accept: "application/json" },
+        method: "GET"
+      }
+    );
+  } catch {
+    return { status: "unavailable" };
+  }
+
+  if (!response.ok) return { status: "unavailable" };
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return { status: "unavailable" };
+  }
+
+  const parsed = sellerWebhookHealthSchema.safeParse(body);
+  if (!parsed.success || parsed.data.sellerId !== sellerId) {
+    return { status: "unavailable" };
+  }
+
+  const endpointIds = new Set(parsed.data.endpoints.map((endpoint) => endpoint.id));
+  return {
+    data: {
+      ...parsed.data,
+      deliveries: parsed.data.deliveries.filter((delivery) => endpointIds.has(delivery.endpointId))
+    },
+    status: "available"
   };
 }
 

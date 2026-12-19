@@ -9,6 +9,7 @@ import { isDemoMode, loadRuntimeConfig } from "@/config/runtime";
 import { loadSellerDashboard, loadSellerEndpointTlsHealth } from "@/services/seller-dashboard";
 
 import { SellerDomainVerifier } from "./seller-domain-verifier";
+import { SellerWebhookHealth } from "./seller-webhook-health";
 import { CertificateExpiryBadge } from "./certificate-expiry-badge";
 
 export function SellerDashboard() {
@@ -21,11 +22,14 @@ export function SellerDashboard() {
           description="Track wallet identity, domain verification, resource inventory, and recent payment activity."
           title="Seller dashboard"
         />
-        <ErrorState
-          code="BACKEND_UNAVAILABLE"
-          description="Seller account APIs are not available in this backend contract. Use explicit demo mode only for fixture-backed seller screens."
-          title="Seller data unavailable"
-        />
+        <div className="space-y-5">
+          <ErrorState
+            code="BACKEND_UNAVAILABLE"
+            description="Seller account APIs are not available in this backend contract. Use explicit demo mode only for fixture-backed seller screens."
+            title="Seller data unavailable"
+          />
+          <SellerWebhookHealth />
+        </div>
       </>
     );
   }
@@ -195,6 +199,7 @@ export function SellerDashboard() {
         </Card>
 
         <SellerDomainVerifier domain={snapshot.seller.domain} sellerId={snapshot.seller.id} />
+        <SellerWebhookHealth />
       </div>
     </>
   );
