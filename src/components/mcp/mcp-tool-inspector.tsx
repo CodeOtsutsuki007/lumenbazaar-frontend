@@ -13,6 +13,8 @@ import {
   mcpToolContracts,
   type McpToolName
 } from "@/services/mcp-tools";
+import { generateSchemaExample, prettyJson } from "@/components/resources/schema-utils";
+import type { JsonObject } from "@/services/api/schemas";
 
 export function McpToolInspector() {
   const config = loadRuntimeConfig();
@@ -138,18 +140,26 @@ export function McpToolInspector() {
             <div>
               <h3 className="flex items-center gap-2 font-medium text-slate-950">
                 <FileJson aria-hidden="true" className="h-4 w-4 text-blue-700" />
-                Input schema
+                Input schema & example
               </h3>
               <JsonBlock value={tool.inputSchema} />
+              <div className="mt-2">
+                <p className="text-xs font-medium text-slate-700">Generated input example</p>
+                <EditableJsonBlock schema={tool.inputSchema as JsonObject} />
+            </div>
             </div>
             <div>
               <h3 className="flex items-center gap-2 font-medium text-slate-950">
                 <FileJson aria-hidden="true" className="h-4 w-4 text-blue-700" />
-                Output schema
+                Output schema & example
               </h3>
               <JsonBlock value={tool.outputSchema} />
+              <div className="mt-2">
+                <p className="text-xs font-medium text-slate-700">Generated output example</p>
+                <EditableJsonBlock schema={tool.outputSchema as JsonObject} />
             </div>
           </div>
+        </div>
         </div>
       </CardBody>
     </Card>
@@ -170,5 +180,32 @@ function JsonBlock({ value }: { value: unknown }) {
     <pre className="mt-2 max-h-80 overflow-auto rounded-md bg-slate-950 p-4 text-xs leading-5 text-slate-100">
       <code>{JSON.stringify(value, null, 2)}</code>
     </pre>
+  );
+}
+
+function EditableJsonBlock({ schema }: { schema: JsonObject }) {
+  const generated = useMemo(() => generateSchemaExample(schema), [schema]);
+  const [text, setText] = useState(() => prettyJson(generated));
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <div className="mt-1 space-y-1">
+      {error && <p className="text-xs text-red-600">{error}</p>}
+      <textarea
+        className="max-h-80 w-full rounded-md border border-slate-300 bg-slate-950 p-3 font-mono text-xs leading-5 text-slate-100"
+        onChange={(e) => {
+          const val = e.target.value;
+          setText(val);
+          try {
+            JSON.parse(val);
+            setError(null);
+          } catch (err: any) {
+            setError(err.message);
+          }
+        }}
+        rows={6}
+        value={text}
+      />
+    </div>
   );
 }

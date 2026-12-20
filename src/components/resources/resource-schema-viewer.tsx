@@ -89,6 +89,9 @@ function SchemaPanel({
 }) {
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
+  const [editablePayload, setEditablePayload] = useState(() => prettyJson(example));
+  const [isEditing, setIsEditing] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const isLarge = useMemo(() => {
     if (!schema.properties || typeof schema.properties !== "object") return false;
@@ -119,7 +122,36 @@ function SchemaPanel({
           {copied ? "Copied" : "Copy example"}
         </Button>
       </div>
-      {isLarge ? (
+      <div className="border-b border-slate-800 px-4 py-2 flex items-center justify-between">
+        <span className="text-xs text-slate-400">Payload Example Generator</span>
+        <button
+          className="text-xs text-teal-400 hover:underline"
+          onClick={() => setIsEditing(!isEditing)}
+          type="button"
+        >
+          {isEditing ? "View Tree / Schema" : "Edit Payload Locally"}
+        </button>
+      </div>
+      {isEditing ? (
+        <div className="p-4">
+          {editError && <p className="mb-2 text-xs text-red-400">{editError}</p>}
+          <textarea
+            aria-label={`Edit ${label} payload`}
+            className="min-h-48 w-full rounded border border-slate-700 bg-slate-900 p-3 font-mono text-xs text-white"
+            onChange={(e) => {
+              const val = e.target.value;
+              setEditablePayload(val);
+              try {
+                JSON.parse(val);
+                setEditError(null);
+              } catch (err: any) {
+                setEditError(err.message);
+              }
+            }}
+            value={editablePayload}
+          />
+        </div>
+      ) : isLarge ? (
         <div className="max-h-96 overflow-y-auto p-4">
           <input
             className="mb-2 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white"

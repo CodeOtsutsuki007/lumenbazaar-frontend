@@ -4,7 +4,7 @@ export default defineConfig({
   expect: {
     timeout: 10_000
   },
-  reporter: [["list"]],
+  reporter: [["list"], ["./src/lib/quarantine-reporter.ts"]],
   testDir: "./tests/e2e",
   timeout: 60_000,
   use: {

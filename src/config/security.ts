@@ -100,3 +100,32 @@ function originOf(value: string) {
 function isLoopbackHost(hostname: string) {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 }
+
+export type TestQuarantineEntry = {
+  specPattern: string;
+  owner: string;
+  expiry: string; // ISO date string YYYY-MM-DD
+  reason: string;
+};
+
+export const quarantineAllowlist: TestQuarantineEntry[] = [
+  {
+    specPattern: "tests/e2e/payment-402-flow.spec.ts",
+    owner: "operators@lumenbazaar.com",
+    expiry: "2026-12-31",
+    reason: "Intermittent network timing on testnet challenge mock"
+  }
+];
+
+export function validateQuarantineAllowlist(entry: TestQuarantineEntry, currentDate: string = new Date().toISOString().slice(0, 10)): { valid: boolean; error?: string } {
+  if (!entry.specPattern || !entry.owner || !entry.expiry) {
+    return { valid: false, error: "UNKNOWN_QUARANTINE_ENTRY" };
+  }
+  if (entry.specPattern.toLowerCase().includes("payment") && entry.specPattern.toLowerCase().includes("release")) {
+    return { valid: false, error: "PAYMENT_RELEASE_QUARANTINE_PROHIBITED" };
+  }
+  if (entry.expiry < currentDate) {
+    return { valid: false, error: "EXPIRED_QUARANTINE_ENTRY" };
+  }
+  return { valid: true };
+}

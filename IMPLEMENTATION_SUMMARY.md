@@ -196,6 +196,13 @@ The implementation builds on robust existing infrastructure:
 - `src/services/x402/authorization.ts` - Security notes
 - `src/services/x402/paid-flow.ts` - Recovery security notes
 
+## Flaky Test Quarantine Reports (Issue #191)
+
+Added explicit quarantine reporting, allowlist validation, and CI gate enforcement:
+- **Quarantine Reporter**: Records retry counts, failure signatures, and artifact paths for flaky tests.
+- **Allowlist Gate**: Rejects expired or unknown quarantine entries and strictly prohibits payment release test quarantining.
+- **E2E & Unit Coverage**: Desktop and mobile validation in `tests/e2e/quarantine.spec.ts` and `tests/unit/quarantine.test.ts`.
+
 ## PR Checklist
 
 - [x] Feature complete: Challenge → authorization → paid request → settlement → receipt

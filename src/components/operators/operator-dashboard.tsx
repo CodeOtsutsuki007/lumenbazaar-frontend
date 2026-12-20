@@ -52,14 +52,17 @@ function sourceLabel(source: "api" | "demo" | "partial" | "unavailable") {
   if (source === "partial") return "Partial API data";
   return "API unavailable";
 }
-export function OperatorDashboard() {
-  const { snapshot, loading, error } = useOperatorSnapshot();
+import { approvedOperatorRefreshIntervals } from "@/services/operators";
+import { Button } from "@/components/ui/button";
 
-  if (loading) {
+export function OperatorDashboard({ viewKey = "dashboard" }: { viewKey?: import("@/services/settings").OperatorViewKey }) {
+  const { snapshot, loading, error, refreshInterval, setRefreshInterval, lastSuccessfulRefresh, refresh } = useOperatorSnapshot(viewKey);
+
+  if (loading && !snapshot) {
     return <div className="p-6">Loading operator snapshot...</div>;
   }
 
-  if (error) {
+  if (error && !snapshot) {
     return <div className="p-6 text-red-600">Error loading operator snapshot: {error.message}</div>;
   }
 
@@ -67,7 +70,45 @@ export function OperatorDashboard() {
 
   return (
     <div className="p-6 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
       <h1 className="text-2xl font-bold">Operator & Backend Capabilities</h1>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 text-sm">
+            <label htmlFor="refresh-interval-select" className="font-medium text-slate-700">
+              Refresh Interval:
+            </label>
+            <select
+              id="refresh-interval-select"
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 shadow-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              value={refreshInterval}
+              onChange={(e) => setRefreshInterval(Number(e.target.value) as any)}
+            >
+              {approvedOperatorRefreshIntervals.map((interval) => (
+                <option key={interval} value={interval}>
+                  {interval === 0 ? "Off" : `${interval}s`}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Button
+            variant="outline"
+            onClick={() => refresh()}
+            disabled={loading}
+          >
+            {loading ? "Refreshing..." : "Manual Refresh"}
+          </Button>
+        </div>
+      </div>
+      {lastSuccessfulRefresh && (
+        <p className="text-xs text-muted-foreground">
+          Last successful refresh: {lastSuccessfulRefresh}
+        </p>
+      )}
+      {error && (
+        <div className="rounded-md bg-amber-50 p-3 text-sm text-amber-800 border border-amber-200">
+          Refresh warning: {error.message}
+        </div>
+      )}
       {caps && (
         <div className="border rounded p-4 space-y-4 bg-card">
           <div className="flex justify-between text-sm text-muted-foreground">

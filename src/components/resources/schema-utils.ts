@@ -39,15 +39,63 @@ export function validateResourceSchemas(
 }
 
 export function buildExampleFromSchema(schema: JsonObject): JsonObject {
-  const properties = schema.properties;
+  return generateSchemaExample(schema, 0, new Set());
+}
 
-  if (!isPlainObject(properties)) {
-    return {};
+export function generateSchemaExample(schema: JsonObject, depth = 0, seenRefs = new Set<string>): JsonValue {
+  if (depth > 5) {
+    return null;
   }
 
-  return Object.fromEntries(
-    Object.entries(properties).map(([key, value]) => [key, exampleForProperty(value)])
-  );
+  if (!isPlainObject(schema)) {
+    return null;
+  }
+
+  const ref = schema["$ref"];
+  if (typeof ref === "string") {
+    if (seenRefs.has(ref)) {
+      return null;
+    }
+    seenRefs.add(ref);
+  }
+
+  const examples = schema.examples;
+  if (Array.isArray(examples) && examples.length > 0) {
+    return (examples[0] ?? null) as JsonValue;
+  }
+
+  const schemaType = schema.type;
+
+  if (schemaType === "object" || schema.properties) {
+    const props = isPlainObject(schema.properties) ? schema.properties : {};
+    const objResult: JsonObject = {};
+    for (const [key, propSchema] of Object.entries(props)) {
+      if (isPlainObject(propSchema)) {
+        objResult[key] = generateSchemaExample(propSchema, depth + 1, new Set(seenRefs));
+      }
+    }
+    return objResult;
+  }
+
+  if (schemaType === "array") {
+    const items = schema.items;
+    if (isPlainObject(items)) {
+      return [generateSchemaExample(items, depth + 1, new Set(seenRefs))];
+    }
+    return [];
+  }
+
+  switch (schemaType) {
+    case "boolean":
+      return true;
+    case "integer":
+    case "number":
+      return 1;
+    case "string":
+      return "example";
+    default:
+      return null;
+  }
 }
 
 export function prettyJson(value: JsonValue) {

@@ -89,6 +89,9 @@ export async function loadOperatorSnapshot(
     warnings: [...unavailable, "metrics"]
   };
 }
+export const approvedOperatorRefreshIntervals = [0, 10, 30, 60, 300] as const;
+export type OperatorRefreshInterval = (typeof approvedOperatorRefreshIntervals)[number];
+
 export type OperatorHealthStatus = "operational" | "degraded" | "down" | "unknown";
 
 export type NetworkProbeStatus = "operational" | "degraded" | "unavailable" | "unknown";

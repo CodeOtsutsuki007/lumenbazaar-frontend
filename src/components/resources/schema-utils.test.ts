@@ -36,4 +36,30 @@ describe("schema viewer utilities", () => {
     expect(rows[0]).toEqual({ depth: 0, key: "user", path: "user", type: "object" });
     expect(rows[1]).toEqual({ depth: 1, key: "name", path: "user.name", type: "string" });
   });
+
+  it("generates examples for nested objects and arrays with bounded recursion", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        tags: { type: "array", items: { type: "string" } },
+        metadata: {
+          type: "object",
+          properties: {
+            self: { $ref: "#/$defs/node" }
+          }
+        }
+      },
+      required: ["id"]
+    };
+
+    const example = buildExampleFromSchema(schema);
+    expect(example).toEqual({
+      id: 1,
+      tags: ["example"],
+      metadata: {
+        self: null
+      }
+    });
+  });
 });
