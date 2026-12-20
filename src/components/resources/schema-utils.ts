@@ -15,6 +15,15 @@ export type SchemaValidationStatus = {
   messages: string[];
 };
 
+export function sanitizeSchemaError(error: unknown): { diagnosticCode: string; message: string } {
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const diagnosticCode = "SCHEMA_RENDER_FAIL_" + Math.abs(rawMessage.split("").reduce((acc, char) => ((acc << 5) - acc) + char.charCodeAt(0), 0)).toString(36).toUpperCase().slice(0, 6);
+  return {
+    diagnosticCode,
+    message: "The schema renderer encountered an unsupported or malformed structure."
+  };
+}
+
 export function validateResourceSchemas(
   inputSchema: JsonObject,
   outputSchema: JsonObject

@@ -1,8 +1,9 @@
 "use client";
 
 import { CheckCircle2, ChevronDown, ChevronRight, Clipboard, TriangleAlert } from "lucide-react";
-import { useState, useMemo } from "react";
-import { SCHEMA_VIRTUALIZATION_THRESHOLD, flattenSchemaForVirtualization } from "./schema-utils";
+import { useState, useMemo, Component, type ReactNode } from "react";
+import { SCHEMA_VIRTUALIZATION_THRESHOLD, flattenSchemaForVirtualization, sanitizeSchemaError } from "./schema-utils";
+import { ErrorState } from "@/components/ui/surfaces";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,46 @@ type ResourceSchemaViewerProps = {
   inputSchema: JsonObject;
   outputSchema: JsonObject;
 };
+
+type SchemaBoundaryProps = {
+  children: ReactNode;
+  panelName: string;
+};
+
+type SchemaBoundaryState = {
+  hasError: boolean;
+  error: unknown;
+  errorKey: number;
+};
+
+class SchemaErrorBoundary extends Component<SchemaBoundaryProps, SchemaBoundaryState> {
+  state: SchemaBoundaryState = { hasError: false, error: null, errorKey: 0 };
+
+  static getDerivedStateFromError(error: unknown): Partial<SchemaBoundaryState> {
+    return { hasError: true, error };
+  }
+
+  handleRetry = () => {
+    this.setState((prev) => ({ hasError: false, error: null, errorKey: prev.errorKey + 1 }));
+  };
+
+  render() {
+    if (this.state.hasError) {
+      const sanitized = sanitizeSchemaError(this.state.error);
+      return (
+        <div key={this.state.errorKey} className="space-y-3">
+          <ErrorState
+            code={sanitized.diagnosticCode}
+            description={sanitized.message}
+            onRetry={this.handleRetry}
+            title={`Unable to render ${this.props.panelName}`}
+          />
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export function ResourceSchemaViewer({ inputSchema, outputSchema }: ResourceSchemaViewerProps) {
   const [copied, setCopied] = useState<string | null>(null);
@@ -54,6 +95,7 @@ export function ResourceSchemaViewer({ inputSchema, outputSchema }: ResourceSche
           </ul>
         ) : null}
         <div className="grid gap-4 xl:grid-cols-2">
+          <SchemaErrorBoundary panelName="Input schema">
           <SchemaPanel
             copied={copied === "input"}
             example={inputExample}
@@ -61,6 +103,8 @@ export function ResourceSchemaViewer({ inputSchema, outputSchema }: ResourceSche
             onCopy={() => void copy("input", inputExample)}
             schema={inputSchema}
           />
+          </SchemaErrorBoundary>
+          <SchemaErrorBoundary panelName="Output schema">
           <SchemaPanel
             copied={copied === "output"}
             example={outputExample}
@@ -68,6 +112,7 @@ export function ResourceSchemaViewer({ inputSchema, outputSchema }: ResourceSche
             onCopy={() => void copy("output", outputExample)}
             schema={outputSchema}
           />
+          </SchemaErrorBoundary>
         </div>
       </CardBody>
     </Card>
